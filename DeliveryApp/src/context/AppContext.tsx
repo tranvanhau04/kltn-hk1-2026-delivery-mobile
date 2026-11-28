@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback, useMemo } from 'react';
 import { Driver, Shift, Route, Stop } from '../types/mobile';
 import { MOCK_DRIVER } from '../data/mockDriverData';
 import { fetchDriverRoute, fetchShiftSummaryApi } from '../lib/api';
@@ -53,16 +53,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
             s?.confirmedAt || rawOrder?.confirmedAt || pod?.confirmedAt || null;
 
           const rawStatus = rawOrder?.status;
+          const stopStatus = (s?.status || 'PENDING') as Stop['status'];
           let finalOrderStatus: Stop['order']['status'] = 'PENDING';
-          if (rawStatus === 'DELIVERED') {
+          if ((stopStatus === 'PENDING' || stopStatus === 'ARRIVED') && !rescheduledDate) {
+            finalOrderStatus = stopStatus === 'ARRIVED' ? 'IN_TRANSIT' : 'PENDING';
+          } else if (stopStatus === 'COMPLETED' || rawStatus === 'DELIVERED') {
             finalOrderStatus = 'DELIVERED';
-          } else if (rawStatus === 'FAILED') {
+          } else if (stopStatus === 'FAILED' || rawStatus === 'FAILED') {
             finalOrderStatus = 'FAILED';
-          } else if (rawStatus === 'RESCHEDULED') {
-            finalOrderStatus = 'RESCHEDULED';
-          } else if (s?.status === 'SKIPPED' && rescheduledDate) {
+          } else if (rawStatus === 'RESCHEDULED' || (stopStatus === 'SKIPPED' && rescheduledDate)) {
             finalOrderStatus = 'RESCHEDULED';
           }
+
+          const rawLat = Number(rawOrder?.lat ?? (rawOrder as any)?.latitude);
+          const rawLng = Number(rawOrder?.lng ?? (rawOrder as any)?.longitude);
 
           return {
             id: s?.id || `stop-${idx}`,
@@ -70,7 +74,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
             order_id: s?.orderId || '',
             sequence_no: typeof s?.sequenceNo === 'number' ? s.sequenceNo : idx + 1,
             arrived_at: s?.arrivedAt || null,
-            status: (s?.status || 'PENDING') as Stop['status'],
+            status: stopStatus,
             rescheduled_date: rescheduledDate,
             failure_reason: failureReason,
             confirmed_at: confirmedAt,
@@ -90,8 +94,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
               receiver_name: rawOrder?.receiverName || 'Khách hàng',
               receiver_phone: rawOrder?.receiverPhone || '',
               delivery_address: rawOrder?.deliveryAddress || 'Địa chỉ giao hàng',
-              lat: Number(rawOrder?.lat) || 10.8222,
-              lng: Number(rawOrder?.lng) || 106.6875,
+              lat: Number.isFinite(rawLat) && rawLat !== 0 ? rawLat : 0,
+              lng: Number.isFinite(rawLng) && rawLng !== 0 ? rawLng : 0,
               cod_amount: Number(rawOrder?.codAmount) || 0,
               weight_kg: Number((rawOrder as any)?.weightKg) || undefined,
               volume_m3: Number((rawOrder as any)?.volumeM3) || undefined,
@@ -174,33 +178,36 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     refreshShift();
   }, [refreshRoute, refreshShift]);
 
-  const updateStopStatus = (stopId: string, status: Stop['status'], codCollected?: number) => {
-    setStops((prevStops) =>
-      prevStops.map((stop) => {
-        if (stop.id === stopId) {
-          const updatedStop = { ...stop, status };
-          if (status === 'COMPLETED') {
-            updatedStop.order = { ...stop.order, status: 'DELIVERED' };
-          } else if (status === 'FAILED') {
-            updatedStop.order = { ...stop.order, status: 'FAILED' };
+  const updateStopStatus = useCallback(
+    (stopId: string, status: Stop['status'], codCollected?: number) => {
+      setStops((prevStops) =>
+        prevStops.map((stop) => {
+          if (stop.id === stopId) {
+            const updatedStop = { ...stop, status };
+            if (status === 'COMPLETED') {
+              updatedStop.order = { ...stop.order, status: 'DELIVERED' };
+            } else if (status === 'FAILED') {
+              updatedStop.order = { ...stop.order, status: 'FAILED' };
+            }
+            return updatedStop;
           }
-          return updatedStop;
-        }
-        return stop;
-      })
-    );
-    if (codCollected && shift) {
-      setShift((prevShift) => {
-        if (!prevShift) return prevShift;
-        return {
-          ...prevShift,
-          cod_collected: prevShift.cod_collected + codCollected,
-        };
-      });
-    }
-  };
+          return stop;
+        }),
+      );
+      if (codCollected) {
+        setShift((prevShift) => {
+          if (!prevShift) return prevShift;
+          return {
+            ...prevShift,
+            cod_collected: prevShift.cod_collected + codCollected,
+          };
+        });
+      }
+    },
+    [],
+  );
 
-  const markStopArrived = (stopId: string) => {
+  const markStopArrived = useCallback((stopId: string) => {
     setStops((prevStops) =>
       prevStops.map((stop) =>
         stop.id === stopId
@@ -217,32 +224,42 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
                   }
                 : stop.order,
             }
-          : stop
-      )
+          : stop,
+      ),
     );
-  };
+  }, []);
 
-  return (
-    <AppContext.Provider
-      value={{
-        driver,
-        shift,
-        route,
-        stops,
-        polylineCoords,
-        isLoadingRoute,
-        refreshRoute,
-        refreshShift,
-        setDriver,
-        setShift,
-        setStops,
-        updateStopStatus,
-        markStopArrived,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      driver,
+      shift,
+      route,
+      stops,
+      polylineCoords,
+      isLoadingRoute,
+      refreshRoute,
+      refreshShift,
+      setDriver,
+      setShift,
+      setStops,
+      updateStopStatus,
+      markStopArrived,
+    }),
+    [
+      driver,
+      shift,
+      route,
+      stops,
+      polylineCoords,
+      isLoadingRoute,
+      refreshRoute,
+      refreshShift,
+      updateStopStatus,
+      markStopArrived,
+    ],
   );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 };
 
 export const useAppContext = () => {

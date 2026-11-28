@@ -9,10 +9,12 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  ScrollView,
+  StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Eye, EyeOff, Fingerprint, ArrowRight } from 'lucide-react-native';
-import { COLORS, SIZES, COMMON_STYLES } from '../../theme/theme';
+import { COLORS, COMMON_STYLES } from '../../theme/theme';
 import { useAuth } from '../../context/AuthContext';
 import { BrandLogo } from '../../components/BrandLogo';
 
@@ -22,6 +24,7 @@ export const LoginScreen = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [focusedField, setFocusedField] = useState<'email' | 'password' | null>(null);
 
   const handleLogin = async () => {
     const trimmedEmail = email.trim();
@@ -50,194 +53,301 @@ export const LoginScreen = () => {
   };
 
   return (
-    <SafeAreaView style={[COMMON_STYLES.container, { backgroundColor: '#FFFFFF' }]} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.content}>
-          {/* Brand Logo */}
-          <View style={styles.logoContainer}>
-            <BrandLogo size="medium" variant="light" showSlogan showPills={false} />
-          </View>
+    <View style={[COMMON_STYLES.container, styles.screenRoot]}>
+      <StatusBar barStyle="light-content" {...({ backgroundColor: '#0F172A' } as any)} />
 
-          <View style={styles.formContainer}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Nhập email tài khoản"
-                placeholderTextColor="#94A3B8"
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                editable={!isLoading}
-              />
-            </View>
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* Compact Deep Slate Brand Header */}
+          <SafeAreaView style={styles.brandHeader} edges={['top']}>
+            <BrandLogo size="small" variant="dark" showSlogan showPills={false} />
+          </SafeAreaView>
 
-            <View style={styles.inputGroup}>
-              <Text style={styles.label}>Mật khẩu</Text>
-              <View style={styles.passwordContainer}>
-                <TextInput
-                  style={styles.passwordInput}
-                  placeholder="Nhập mật khẩu (mặc định: 123456)"
-                  placeholderTextColor="#94A3B8"
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  editable={!isLoading}
-                />
+          {/* Overlapping Form Sheet Card (Zero Awkward Gap) */}
+          <View style={styles.sheetWrapper}>
+            <View style={styles.formCard}>
+              <View style={styles.formHeaderBlock}>
+                <Text style={styles.formTitle}>Đăng nhập tài xế</Text>
+                <Text style={styles.formSubtitle}>
+                  Sử dụng tài khoản nội bộ được cấp bởi bộ phận Điều phối
+                </Text>
+              </View>
+
+              <View style={styles.formContainer}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Email công việc</Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      focusedField === 'email' && styles.inputFocused,
+                    ]}
+                    placeholder="Nhập email tài khoản"
+                    placeholderTextColor="#94A3B8"
+                    value={email}
+                    onChangeText={setEmail}
+                    onFocus={() => setFocusedField('email')}
+                    onBlur={() => setFocusedField((prev) => (prev === 'email' ? null : prev))}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    editable={!isLoading}
+                  />
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Mật khẩu</Text>
+                  <View
+                    style={[
+                      styles.passwordContainer,
+                      focusedField === 'password' && styles.inputFocused,
+                    ]}
+                  >
+                    <TextInput
+                      style={styles.passwordInput}
+                      placeholder="Nhập mật khẩu"
+                      placeholderTextColor="#94A3B8"
+                      value={password}
+                      onChangeText={setPassword}
+                      onFocus={() => setFocusedField('password')}
+                      onBlur={() => setFocusedField((prev) => (prev === 'password' ? null : prev))}
+                      secureTextEntry={!showPassword}
+                      editable={!isLoading}
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowPassword(!showPassword)}
+                      style={styles.eyeIcon}
+                      activeOpacity={0.7}
+                    >
+                      {showPassword ? (
+                        <EyeOff color={COLORS.textSecondary} size={20} />
+                      ) : (
+                        <Eye color={COLORS.textSecondary} size={20} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
                 <TouchableOpacity
-                  onPress={() => setShowPassword(!showPassword)}
-                  style={styles.eyeIcon}
+                  style={styles.forgotPassword}
                   activeOpacity={0.7}
+                  onPress={() =>
+                    Alert.alert(
+                      'Hỗ trợ',
+                      'Vui lòng liên hệ Quản lý đội xe / Điều phối viên để đặt lại mật khẩu.',
+                    )
+                  }
                 >
-                  {showPassword ? (
-                    <EyeOff color={COLORS.textSecondary} size={20} />
+                  <Text style={styles.forgotPasswordText}>Quên mật khẩu?</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.primaryButton, isLoading && styles.buttonDisabled]}
+                  onPress={handleLogin}
+                  disabled={isLoading}
+                  activeOpacity={0.85}
+                >
+                  {isLoading ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
                   ) : (
-                    <Eye color={COLORS.textSecondary} size={20} />
+                    <>
+                      <Text style={styles.primaryButtonText}>ĐĂNG NHẬP</Text>
+                      <ArrowRight color="#FFFFFF" size={18} style={styles.ctaArrowIcon} />
+                    </>
                   )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.biometricButton}
+                  disabled={isLoading}
+                  activeOpacity={0.75}
+                  onPress={() =>
+                    Alert.alert(
+                      'Sinh trắc học',
+                      'Tính năng FaceID/Vân tay sẵn sàng sau khi đăng nhập thành công lần đầu.',
+                    )
+                  }
+                >
+                  <Fingerprint color="#D92D20" size={18} style={styles.biometricIcon} />
+                  <Text style={styles.biometricButtonText}>DÙNG SINH TRẮC HỌC</Text>
                 </TouchableOpacity>
               </View>
             </View>
 
-            <TouchableOpacity
-              style={styles.forgotPassword}
-              activeOpacity={0.7}
-              onPress={() => Alert.alert('Hỗ trợ', 'Vui lòng liên hệ Quản lý đội xe / Điều phối viên để đặt lại mật khẩu.')}
-            >
-              <Text style={styles.forgotPasswordText}>Quên mật khẩu?</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                isLoading && styles.buttonDisabled,
-              ]}
-              onPress={handleLogin}
-              disabled={isLoading}
-              activeOpacity={0.85}
-            >
-              {isLoading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <>
-                  <Text style={styles.primaryButtonText}>ĐĂNG NHẬP</Text>
-                  <ArrowRight color="#FFFFFF" size={20} style={{ marginLeft: 8 }} />
-                </>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.biometricButton}
-              disabled={isLoading}
-              activeOpacity={0.75}
-              onPress={() => Alert.alert('Sinh trắc học', 'Tính năng FaceID/Vân tay sẵn sàng sau khi đăng nhập thành công lần đầu.')}
-            >
-              <Fingerprint color="#EF4444" size={20} style={{ marginRight: 8 }} />
-              <Text style={styles.biometricButtonText}>DÙNG SINH TRẮC HỌC</Text>
-            </TouchableOpacity>
+            <SafeAreaView edges={['bottom']} style={styles.footerSafeArea}>
+              <Text style={styles.footerNote}>SmartExpress Driver • Hệ thống điều phối nội bộ</Text>
+            </SafeAreaView>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
-  content: {
-    flex: 1,
-    padding: SIZES.padding_lg,
-    justifyContent: 'center',
+  screenRoot: {
+    backgroundColor: '#F8FAFC',
   },
-  logoContainer: {
+  keyboardContainer: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  brandHeader: {
+    backgroundColor: '#0F172A',
+    paddingTop: 20,
+    paddingBottom: 44,
+    paddingHorizontal: 24,
+    borderBottomWidth: 2,
+    borderBottomColor: '#D92D20',
     alignItems: 'center',
-    marginBottom: 32,
+  },
+  sheetWrapper: {
+    flex: 1,
+    paddingHorizontal: 16,
+    marginTop: -24,
+    justifyContent: 'space-between',
+  },
+  formCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 20,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  formHeaderBlock: {
+    marginBottom: 18,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  formTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.3,
+  },
+  formSubtitle: {
+    fontSize: 13,
+    color: '#475569',
+    marginTop: 4,
+    lineHeight: 18,
   },
   formContainer: {
     width: '100%',
   },
   inputGroup: {
-    marginBottom: 18,
+    marginBottom: 16,
   },
   label: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#1E293B',
-    marginBottom: 8,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+    marginBottom: 6,
   },
   input: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    height: 48,
+    paddingHorizontal: 14,
     fontSize: 15,
     color: '#0F172A',
   },
   passwordContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    height: 48,
+  },
+  inputFocused: {
+    borderColor: '#0F172A',
   },
   passwordInput: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    height: '100%',
+    paddingHorizontal: 14,
     fontSize: 15,
     color: '#0F172A',
   },
   eyeIcon: {
-    padding: 14,
+    height: '100%',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
   },
   forgotPassword: {
     alignSelf: 'flex-end',
-    marginBottom: 20,
+    marginBottom: 18,
   },
   forgotPasswordText: {
-    color: '#EF4444',
+    color: '#D92D20',
     fontSize: 13,
     fontWeight: '600',
   },
   primaryButton: {
-    backgroundColor: '#EF4444',
-    height: 52,
-    borderRadius: 14,
+    backgroundColor: '#0F172A',
+    minHeight: 50,
+    borderRadius: 8,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#EF4444',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 5,
   },
   primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 0.8,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  ctaArrowIcon: {
+    marginLeft: 8,
   },
   biometricButton: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    height: 48,
-    borderWidth: 1.5,
+    minHeight: 48,
+    borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 14,
-    marginTop: 14,
-    backgroundColor: '#F8FAFC',
+    borderRadius: 8,
+    marginTop: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  biometricIcon: {
+    marginRight: 8,
   },
   biometricButtonText: {
-    color: '#EF4444',
+    color: '#0F172A',
     fontSize: 13,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   buttonDisabled: {
-    opacity: 0.7,
+    opacity: 0.65,
+  },
+  footerSafeArea: {
+    paddingVertical: 18,
+    alignItems: 'center',
+  },
+  footerNote: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontWeight: '500',
   },
 });

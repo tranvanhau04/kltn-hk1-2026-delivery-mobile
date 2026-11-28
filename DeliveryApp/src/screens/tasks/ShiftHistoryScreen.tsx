@@ -13,9 +13,6 @@ import {
   ArrowLeft,
   Calendar,
   Clock,
-  CheckCircle2,
-  AlertCircle,
-  Clock3,
   Wallet,
   ShieldCheck,
   TrendingDown,
@@ -25,24 +22,27 @@ import { COLORS, SIZES, COMMON_STYLES } from '../../theme/theme';
 import { useAuth } from '../../context/AuthContext';
 import { fetchShiftHistoryApi, ApiShiftHistoryItem } from '../../lib/api';
 
-const statusConfig: Record<string, { label: string; bg: string; text: string; icon: React.ReactNode }> = {
+const statusConfig: Record<string, { label: string; bg: string; border: string; text: string; dot: string }> = {
   OPEN: {
     label: 'Đang hoạt động',
     bg: '#ECFDF5',
+    border: '#A7F3D0',
     text: '#059669',
-    icon: <Clock3 size={13} color="#059669" />,
+    dot: '#059669',
   },
   PENDING_SETTLEMENT: {
     label: 'Chờ thủ quỹ duyệt',
     bg: '#FFFBEB',
+    border: '#FDE68A',
     text: '#D97706',
-    icon: <AlertCircle size={13} color="#D97706" />,
+    dot: '#D97706',
   },
   CLOSED: {
     label: 'Đã đối soát xong',
     bg: '#EFF6FF',
+    border: '#BFDBFE',
     text: '#2563EB',
-    icon: <CheckCircle2 size={13} color="#2563EB" />,
+    dot: '#2563EB',
   },
 };
 
@@ -136,15 +136,15 @@ export const ShiftHistoryScreen = () => {
     const isDeficit = diff > 0; // thu nhiều hơn nộp -> nộp thiếu
 
     return (
-      <View style={styles.card}>
-        {/* Header: Date + Status Badge */}
+      <View style={[styles.card, { borderLeftColor: cfg.dot }]}>
+        {/* Header: Date + Compact Dot Status Badge */}
         <View style={styles.cardHeader}>
           <View style={styles.dateBlock}>
             <Calendar size={15} color={COLORS.primary} style={{ marginRight: 6 }} />
             <Text style={styles.dateText}>{formatDateOnly(item.startTime)}</Text>
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: cfg.bg }]}>
-            {cfg.icon}
+          <View style={[styles.statusBadge, { backgroundColor: cfg.bg, borderColor: cfg.border }]}>
+            <View style={[styles.badgeDot, { backgroundColor: cfg.dot }]} />
             <Text style={[styles.statusBadgeText, { color: cfg.text }]}>{cfg.label}</Text>
           </View>
         </View>
@@ -212,7 +212,7 @@ export const ShiftHistoryScreen = () => {
   };
 
   return (
-    <SafeAreaView style={[COMMON_STYLES.container, { backgroundColor: '#F9FAFB' }]} edges={['top']}>
+    <SafeAreaView style={COMMON_STYLES.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity
@@ -220,16 +220,16 @@ export const ShiftHistoryScreen = () => {
           onPress={() => navigation.goBack()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft size={22} color={COLORS.textPrimary} />
+          <ArrowLeft size={20} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Lịch sử Ca & Đối soát COD</Text>
-        <View style={{ width: 36 }} />
+        <View style={{ width: 38 }} />
       </View>
 
       {/* Subheader info */}
       <View style={styles.subHeader}>
         <Text style={styles.subHeaderText}>
-          Tổng số ca đã ghi nhận: <Text style={{ fontWeight: 'bold', color: COLORS.primary }}>{total}</Text>
+          Tổng số ca đã ghi nhận: <Text style={{ fontWeight: '700', color: COLORS.primary, fontVariant: ['tabular-nums'] }}>{total}</Text>
         </Text>
       </View>
 
@@ -256,7 +256,7 @@ export const ShiftHistoryScreen = () => {
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
-              <Wallet size={48} color={COLORS.textSecondary} style={{ opacity: 0.5, marginBottom: 12 }} />
+              <Wallet size={44} color={COLORS.textSecondary} style={{ opacity: 0.5, marginBottom: 12 }} />
               <Text style={styles.emptyTitle}>Chưa có lịch sử ca làm việc</Text>
               <Text style={styles.emptySubtitle}>
                 Các ca làm việc sau khi bạn bấm chốt ca sẽ được lưu và hiển thị tại đây.
@@ -281,22 +281,31 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   backBtn: {
-    padding: 6,
+    width: 38,
+    height: 38,
     borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.textPrimary,
   },
   subHeader: {
     paddingHorizontal: SIZES.padding_md,
-    paddingVertical: 10,
-    backgroundColor: '#F3F4F6',
+    paddingVertical: 9,
+    backgroundColor: '#F1F5F9',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
   },
   subHeaderText: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   listContent: {
     padding: SIZES.padding_md,
@@ -304,16 +313,17 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radius_md,
+    borderRadius: 10,
     padding: SIZES.padding_md,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    shadowColor: '#000',
+    borderColor: '#E2E8F0',
+    borderLeftWidth: 3,
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 2,
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -327,16 +337,23 @@ const styles = StyleSheet.create({
   },
   dateText: {
     fontSize: 15,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
-    gap: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    gap: 6,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusBadgeText: {
     fontSize: 11,
@@ -350,10 +367,11 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   divider: {
     height: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
     marginVertical: 10,
   },
   metricsRow: {
@@ -370,34 +388,41 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     fontSize: 14,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   reconciledBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     padding: 8,
-    borderRadius: 8,
+    borderRadius: 6,
     marginTop: 10,
   },
   reconciledText: {
     fontSize: 11,
-    color: '#065F46',
-    fontWeight: '500',
+    color: '#059669',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   discrepancyAlert: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     padding: 8,
-    borderRadius: 8,
+    borderRadius: 6,
     marginTop: 10,
   },
   discrepancyText: {
     fontSize: 11,
-    color: '#991B1B',
-    fontWeight: '500',
+    color: '#DC2626',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   centerContainer: {
     flex: 1,
@@ -416,7 +441,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.textPrimary,
     marginBottom: 4,
   },

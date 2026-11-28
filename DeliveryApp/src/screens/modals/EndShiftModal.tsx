@@ -199,7 +199,7 @@ export const EndShiftModal = () => {
   };
 
   return (
-    <SafeAreaView style={[COMMON_STYLES.container, { backgroundColor: '#F3F4F6' }]} edges={['top']}>
+    <SafeAreaView style={COMMON_STYLES.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={TYPOGRAPHY.header}>Chốt ca làm việc</Text>
@@ -215,15 +215,17 @@ export const EndShiftModal = () => {
             </View>
             <View style={styles.statsRow}>
               <View style={styles.statBox}>
-                <Text style={TYPOGRAPHY.header}>{assigned}</Text>
+                <Text style={styles.statMetricNum}>{assigned}</Text>
                 <Text style={TYPOGRAPHY.bodySecondary}>Đã phân công</Text>
               </View>
+              <View style={styles.statDivider} />
               <View style={styles.statBox}>
-                <Text style={[TYPOGRAPHY.header, { color: COLORS.success }]}>{delivered}</Text>
+                <Text style={[styles.statMetricNum, { color: COLORS.success }]}>{delivered}</Text>
                 <Text style={TYPOGRAPHY.bodySecondary}>Đã giao</Text>
               </View>
+              <View style={styles.statDivider} />
               <View style={styles.statBox}>
-                <Text style={[TYPOGRAPHY.header, { color: COLORS.danger }]}>{failed}</Text>
+                <Text style={[styles.statMetricNum, { color: COLORS.danger }]}>{failed}</Text>
                 <Text style={TYPOGRAPHY.bodySecondary}>Thất bại</Text>
               </View>
             </View>
@@ -235,12 +237,12 @@ export const EndShiftModal = () => {
 
             <View style={styles.codRow}>
               <Text style={TYPOGRAPHY.bodySecondary}>Tiền mặt hệ thống ghi nhận</Text>
-              <Text style={[TYPOGRAPHY.title, { color: COLORS.textPrimary }]}>
+              <Text style={styles.systemCodText}>
                 {systemCod.toLocaleString('vi-VN')} VND
               </Text>
             </View>
 
-            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8, fontWeight: '600' }]}>
+            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8, fontWeight: '600', fontSize: 14 }]}>
               Tiền mặt thực tế nộp về két thủ quỹ <Text style={{ color: COLORS.danger }}>*</Text>
             </Text>
             <TextInput
@@ -255,7 +257,7 @@ export const EndShiftModal = () => {
               ]}
               keyboardType="numeric"
               placeholder="Nhập số tiền thực nộp (VND)"
-              placeholderTextColor={COLORS.textSecondary}
+              placeholderTextColor="#94A3B8"
               value={codSubmittedText}
               onChangeText={handleCodInputChange}
             />
@@ -274,21 +276,21 @@ export const EndShiftModal = () => {
               >
                 {codDifference === 0 ? (
                   <>
-                    <CheckCircle2 color={COLORS.success} size={18} style={{ marginRight: 8 }} />
+                    <CheckCircle2 color={COLORS.success} size={16} style={{ marginRight: 8 }} />
                     <Text style={[styles.diffText, { color: COLORS.success }]}>
                       Khớp hoàn toàn với hệ thống (0 VND)
                     </Text>
                   </>
                 ) : codDifference > 0 ? (
                   <>
-                    <AlertCircle color={COLORS.danger} size={18} style={{ marginRight: 8 }} />
-                    <Text style={[styles.diffText, { color: COLORS.danger, fontWeight: 'bold' }]}>
+                    <AlertCircle color={COLORS.danger} size={16} style={{ marginRight: 8 }} />
+                    <Text style={[styles.diffText, { color: COLORS.danger, fontWeight: '700' }]}>
                       Cảnh báo: Thiếu {formatVnd(codDifference)} so với hệ thống
                     </Text>
                   </>
                 ) : (
                   <>
-                    <Info color="#2563EB" size={18} style={{ marginRight: 8 }} />
+                    <Info color="#2563EB" size={16} style={{ marginRight: 8 }} />
                     <Text style={[styles.diffText, { color: '#2563EB' }]}>
                       Dư {formatVnd(codDifference)} so với hệ thống
                     </Text>
@@ -300,25 +302,25 @@ export const EndShiftModal = () => {
             {/* Red Warning Card when driver enters deficient COD */}
             {hasEnteredCod && codDifference > 0 && (
               <View style={styles.deficitBanner}>
-                <AlertTriangle color={COLORS.danger} size={20} style={{ marginRight: 10, marginTop: 2 }} />
+                <AlertTriangle color={COLORS.danger} size={18} style={{ marginRight: 10, marginTop: 2 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.deficitTitle}>
                     CẢNH BÁO NỘP THIẾU TIỀN COD
                   </Text>
                   <Text style={styles.deficitBody}>
-                    Hệ thống yêu cầu nộp <Text style={{ fontWeight: 'bold' }}>{formatVnd(systemCod)}</Text>, bạn nhập <Text style={{ fontWeight: 'bold' }}>{formatVnd(numericSubmitted)}</Text>. Chênh lệch thiếu <Text style={{ fontWeight: 'bold', color: COLORS.danger }}>{formatVnd(codDifference)}</Text>. Vui lòng ghi rõ lý do chênh lệch vào ô giải trình bên dưới.
+                    Hệ thống yêu cầu nộp <Text style={{ fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatVnd(systemCod)}</Text>, bạn nhập <Text style={{ fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatVnd(numericSubmitted)}</Text>. Chênh lệch thiếu <Text style={{ fontWeight: '700', color: COLORS.danger, fontVariant: ['tabular-nums'] }}>{formatVnd(codDifference)}</Text>. Vui lòng ghi rõ lý do chênh lệch vào ô giải trình bên dưới.
                   </Text>
                 </View>
               </View>
             )}
 
-            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8 }]}>
+            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8, fontSize: 14, fontWeight: '600' }]}>
               Ghi chú giải trình {codDifference !== 0 && <Text style={{ color: COLORS.danger }}>(Khuyên dùng khi có chênh lệch)</Text>}
             </Text>
             <TextInput
               style={styles.textArea}
               placeholder="Giải thích lý do chênh lệch hoặc ghi chú bàn giao..."
-              placeholderTextColor={COLORS.textSecondary}
+              placeholderTextColor="#94A3B8"
               multiline
               numberOfLines={3}
               value={notes}
@@ -329,8 +331,8 @@ export const EndShiftModal = () => {
 
           {/* Pending stops warning */}
           {pendingStops > 0 && (
-            <View style={[styles.warningBanner, { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' }]}>
-              <AlertTriangle color={COLORS.danger} size={22} style={{ marginRight: 12 }} />
+            <View style={[styles.warningBanner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+              <AlertTriangle color={COLORS.danger} size={20} style={{ marginRight: 10 }} />
               <Text style={[styles.warningText, { color: '#991B1B' }]}>
                 Cảnh báo: Bạn còn {pendingStops} điểm dừng chưa hoàn thành. Các đơn chưa giao sẽ được chuyển trạng thái xử lý sau.
               </Text>
@@ -339,7 +341,7 @@ export const EndShiftModal = () => {
 
           {/* Shift Close Info Banner */}
           <View style={styles.warningBanner}>
-            <AlertTriangle color="#B45309" size={22} style={{ marginRight: 12 }} />
+            <AlertTriangle color="#D97706" size={20} style={{ marginRight: 10 }} />
             <Text style={styles.warningText}>
               Sau khi xác nhận đóng ca, trạng thái chuyển sang PENDING_SETTLEMENT (Chờ thủ quỹ đối soát). Bạn sẽ chuyển sang trạng thái OFFLINE.
             </Text>
@@ -359,7 +361,8 @@ export const EndShiftModal = () => {
         <TouchableOpacity
           style={[
             COMMON_STYLES.primaryButton,
-            { flex: 2, opacity: isSubmitting || !hasEnteredCod ? 0.7 : 1 },
+            styles.confirmShiftBtn,
+            { flex: 2, opacity: isSubmitting || !hasEnteredCod ? 0.55 : 1 },
           ]}
           onPress={handleConfirm}
           disabled={isSubmitting || !hasEnteredCod}
@@ -391,11 +394,27 @@ const styles = StyleSheet.create({
   statsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 16,
+    alignItems: 'center',
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   statBox: {
     alignItems: 'center',
     flex: 1,
+  },
+  statMetricNum: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+    marginBottom: 2,
+  },
+  statDivider: {
+    width: 1,
+    height: 32,
+    backgroundColor: '#E2E8F0',
   },
   codRow: {
     flexDirection: 'row',
@@ -406,45 +425,55 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
+  systemCodText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
-    padding: SIZES.padding_md,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 18,
-    fontWeight: 'bold',
-    backgroundColor: COLORS.background,
+    fontWeight: '700',
+    backgroundColor: '#FFFFFF',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   inputMissing: {
     borderColor: COLORS.danger,
-    borderWidth: 2,
+    borderWidth: 1.5,
     backgroundColor: '#FEF2F2',
   },
   inputMatch: {
     borderColor: COLORS.success,
     borderWidth: 1.5,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#ECFDF5',
   },
   inputSurplus: {
-    borderColor: '#3B82F6',
+    borderColor: '#2563EB',
     borderWidth: 1.5,
     backgroundColor: '#EFF6FF',
   },
   deficitBanner: {
     flexDirection: 'row',
     backgroundColor: '#FEF2F2',
-    borderWidth: 1.5,
-    borderColor: '#F87171',
-    borderRadius: SIZES.radius_sm,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
     padding: 12,
     marginTop: 12,
   },
   deficitTitle: {
-    fontSize: 13,
-    fontWeight: 'bold',
+    fontSize: 12,
+    fontWeight: '700',
     color: '#991B1B',
     marginBottom: 4,
+    letterSpacing: 0.2,
   },
   deficitBody: {
     fontSize: 12,
@@ -454,8 +483,9 @@ const styles = StyleSheet.create({
   diffBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 12,
-    borderRadius: SIZES.radius_sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
     marginTop: 10,
     borderWidth: 1,
   },
@@ -472,24 +502,26 @@ const styles = StyleSheet.create({
     borderColor: '#BFDBFE',
   },
   diffText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     flex: 1,
+    fontVariant: ['tabular-nums'],
   },
   textArea: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
-    padding: SIZES.padding_md,
-    backgroundColor: COLORS.background,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    padding: 12,
+    backgroundColor: '#FFFFFF',
     minHeight: 80,
+    fontSize: 14,
     color: COLORS.textPrimary,
   },
   warningBanner: {
     flexDirection: 'row',
-    backgroundColor: '#FEF3C7',
-    padding: SIZES.padding_md,
-    borderRadius: SIZES.radius_sm,
+    backgroundColor: '#FFFBEB',
+    padding: 12,
+    borderRadius: 8,
     alignItems: 'center',
     marginTop: 12,
     borderWidth: 1,
@@ -498,9 +530,10 @@ const styles = StyleSheet.create({
   warningText: {
     flex: 1,
     color: '#92400E',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '500',
     lineHeight: 18,
+    fontVariant: ['tabular-nums'],
   },
   footer: {
     position: 'absolute',
@@ -518,14 +551,21 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 10,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: SIZES.radius_md,
-    height: SIZES.button_height,
+    borderRadius: 8,
+    minHeight: 52,
+    backgroundColor: '#FFFFFF',
+  },
+  confirmShiftBtn: {
+    minHeight: 52,
+    borderRadius: 8,
   },
   backButtonText: {
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '700',
     color: COLORS.textSecondary,
+    letterSpacing: 0.3,
   },
 });

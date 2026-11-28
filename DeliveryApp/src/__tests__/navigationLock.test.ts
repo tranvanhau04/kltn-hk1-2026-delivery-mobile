@@ -1,4 +1,4 @@
-import { isNavigationDisabled, Stop } from '../types/mobile';
+import { isNavigationDisabled, getFutureRescheduleTime, Stop } from '../types/mobile';
 
 describe('isNavigationDisabled logic', () => {
   const baseStop: Stop = {
@@ -21,26 +21,35 @@ describe('isNavigationDisabled logic', () => {
     },
   };
 
-  it('Case 1: Don cho giao (PENDING / ARRIVED) -> enables navigation (false)', () => {
+  it('Case 1: Active pending/arrived stops enable navigation even if order carries stale historical status', () => {
     const pendingStop = { ...baseStop, status: 'PENDING' as const };
     expect(isNavigationDisabled(pendingStop)).toBe(false);
 
     const arrivedStop = { ...baseStop, status: 'ARRIVED' as const };
     expect(isNavigationDisabled(arrivedStop)).toBe(false);
-  });
 
-  it('Case 2: Don da giao thanh cong (COMPLETED / DELIVERED) -> always disables navigation (true)', () => {
-    const completedStop = { ...baseStop, status: 'COMPLETED' as const };
-    expect(isNavigationDisabled(completedStop)).toBe(true);
-
-    const deliveredOrderStop = {
+    // Regression: Stop #11 (stop.status = PENDING, stale order.status = DELIVERED / FAILED / RESCHEDULED without date)
+    const pendingWithStaleDeliveredOrder = {
       ...baseStop,
+      status: 'PENDING' as const,
       order: { ...baseStop.order, status: 'DELIVERED' as const },
     };
-    expect(isNavigationDisabled(deliveredOrderStop)).toBe(true);
+    expect(isNavigationDisabled(pendingWithStaleDeliveredOrder)).toBe(false);
+
+    const pendingWithStaleRescheduledOrder = {
+      ...baseStop,
+      status: 'PENDING' as const,
+      order: { ...baseStop.order, status: 'RESCHEDULED' as const, rescheduled_date: null },
+    };
+    expect(isNavigationDisabled(pendingWithStaleRescheduledOrder)).toBe(false);
   });
 
-  it('Case 3: Don giao that bai (FAILED khong hen lai) -> always disables navigation (true)', () => {
+  it('Case 2: Completed stops (COMPLETED) always disable navigation', () => {
+    const completedStop = { ...baseStop, status: 'COMPLETED' as const };
+    expect(isNavigationDisabled(completedStop)).toBe(true);
+  });
+
+  it('Case 3: Failed stops without reschedule always disable navigation', () => {
     const failedStop = {
       ...baseStop,
       status: 'FAILED' as const,
@@ -50,10 +59,10 @@ describe('isNavigationDisabled logic', () => {
     expect(isNavigationDisabled(failedStop)).toBe(true);
   });
 
-  it('Case 4: Don hen giao lai (RESCHEDULED / co rescheduled_date)', () => {
+  it('Case 4: Rescheduled stops lock before scheduled time and unlock once time arrives', () => {
     const now = new Date('2026-11-16T10:00:00.000Z').getTime();
 
-    // 4a. Chua den gio hen (tuong lai) -> DISABLE (true)
+    // 4a. Future scheduled time -> DISABLE (true) & returns future timestamp
     const futureDate = '2026-11-16T15:30:00.000Z';
     const futureRescheduledStop = {
       ...baseStop,
@@ -67,8 +76,11 @@ describe('isNavigationDisabled logic', () => {
       },
     };
     expect(isNavigationDisabled(futureRescheduledStop, now)).toBe(true);
+    expect(getFutureRescheduleTime(futureRescheduledStop, now)).toBe(
+      new Date(futureDate).getTime(),
+    );
 
-    // 4b. Da den gio hen (dung gio hoac qua gio) -> MO KHOA LAI (false)
+    // 4b. Past scheduled time -> UNLOCK (false)
     const pastDate = '2026-11-16T09:00:00.000Z';
     const pastRescheduledStop = {
       ...baseStop,
@@ -82,8 +94,9 @@ describe('isNavigationDisabled logic', () => {
       },
     };
     expect(isNavigationDisabled(pastRescheduledStop, now)).toBe(false);
+    expect(getFutureRescheduleTime(pastRescheduledStop, now)).toBeNull();
 
-    // 4c. Chinh xac thoi diem gio hen (now == rescheduleTime) -> MO KHOA LAI (false)
+    // 4c. Exact scheduled time (now == rescheduleTime) -> UNLOCK (false)
     const exactDate = '2026-11-16T10:00:00.000Z';
     const exactRescheduledStop = {
       ...baseStop,
@@ -96,5 +109,6 @@ describe('isNavigationDisabled logic', () => {
       },
     };
     expect(isNavigationDisabled(exactRescheduledStop, now)).toBe(false);
+    expect(getFutureRescheduleTime(exactRescheduledStop, now)).toBeNull();
   });
 });

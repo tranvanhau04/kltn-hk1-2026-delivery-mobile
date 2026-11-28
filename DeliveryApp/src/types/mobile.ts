@@ -68,79 +68,96 @@ export type ProofOfDelivery = {
   confirmed_at: string;
 };
 
-/**
- * Kiểm tra điều kiện khóa tính năng dẫn đường (Chỉ đường / Bắt đầu di chuyển).
- *
- * 1. Đã giao thành công (COMPLETED / DELIVERED): LUÔN DISABLE.
- * 2. Giao thất bại và KHÔNG có rescheduledDate (FAILED): LUÔN DISABLE.
- * 3. Hẹn giao lại (RESCHEDULED hoặc có rescheduled_date / SKIPPED):
- *    - CHƯA ĐẾN giờ hẹn (now < rescheduleTime): DISABLE.
- *    - ĐÃ ĐẾN hoặc QUA giờ hẹn (now >= rescheduleTime): MỞ KHÓA LẠI (false).
- * 4. Chờ giao bình thường (PENDING, ARRIVED, v.v.): MỞ KHÓA (false).
- */
-export function isNavigationDisabled(
-  stop: {
+export type StopLockCandidate = {
+  status?: string;
+  rescheduled_date?: string | null;
+  failure_reason?: string | null;
+  order?: {
     status?: string;
     rescheduled_date?: string | null;
     failure_reason?: string | null;
-    order?: {
-      status?: string;
-      rescheduled_date?: string | null;
-      failure_reason?: string | null;
-    } | null;
-    pod?: {
-      rescheduled_date?: string | null;
-    } | null;
-  },
+  } | null;
+  pod?: {
+    rescheduled_date?: string | null;
+  } | null;
+};
+
+/**
+ * Returns the future scheduled timestamp (ms) if a stop has a valid `rescheduled_date`
+ * in the future (`now < rescheduleTime`), or `null` otherwise.
+ */
+export function getFutureRescheduleTime(
+  stop: StopLockCandidate,
   now: number = Date.now(),
-): boolean {
-  // Điểm đã đến nơi (ARRIVED): Không khóa tác nghiệp
-  if (stop.status === 'ARRIVED') {
-    return false;
+): number | null {
+  if (stop.status === 'ARRIVED' || stop.status === 'COMPLETED') {
+    return null;
   }
 
   const rawRescheduleDate =
     stop.rescheduled_date || stop.order?.rescheduled_date || stop.pod?.rescheduled_date;
 
-  const isRescheduled =
-    stop.order?.status === 'RESCHEDULED' ||
-    Boolean(rawRescheduleDate) ||
-    (stop.status === 'SKIPPED' && Boolean(stop.failure_reason || stop.order?.failure_reason));
+  if (!rawRescheduleDate) {
+    return null;
+  }
 
-  // 1. Trạng thái 1 – Đã giao thành công: LUÔN DISABLE
-  const isCompleted = stop.status === 'COMPLETED' || stop.order?.status === 'DELIVERED';
-  if (isCompleted) {
+  const rescheduleTime = new Date(rawRescheduleDate).getTime();
+  if (!Number.isFinite(rescheduleTime)) {
+    return null;
+  }
+
+  return now < rescheduleTime ? rescheduleTime : null;
+}
+
+/**
+ * Kiểm tra điều kiện khóa tính năng dẫn đường (Chỉ đường / Bắt đầu di chuyển).
+ *
+ * 1. Đã đến nơi (ARRIVED): MỞ KHÓA (false).
+ * 2. Đã giao thành công (stop.status === 'COMPLETED'): LUÔN DISABLE (true).
+ * 3. Có lịch hẹn giao lại cụ thể (`rescheduled_date`):
+ *    - CHƯA ĐẾN giờ hẹn (now < rescheduleTime): DISABLE (true).
+ *    - ĐÃ ĐẾN hoặc QUA giờ hẹn (now >= rescheduleTime): MỞ KHÓA LẠI (false).
+ * 4. Điểm dừng đang chờ giao trên tuyến hiện tại (stop.status === 'PENDING' không có giờ hẹn tương lai):
+ *    - LUÔN MỞ KHÓA (false) kể cả khi `order.status` còn lưu trạng thái lịch sử cũ.
+ * 5. Giao thất bại hoặc bỏ qua trên tuyến hiện tại (FAILED / SKIPPED không đến giờ hẹn): DISABLE (true).
+ */
+export function isNavigationDisabled(
+  stop: StopLockCandidate,
+  now: number = Date.now(),
+): boolean {
+  if (stop.status === 'ARRIVED') {
+    return false;
+  }
+
+  if (stop.status === 'COMPLETED') {
     return true;
   }
 
-  // 2. Trạng thái 2 – Giao thất bại thực sự (không có lịch hẹn lại): LUÔN DISABLE
-  const isFailed = (stop.status === 'FAILED' || stop.order?.status === 'FAILED') && !isRescheduled;
-  if (isFailed) {
-    return true;
-  }
+  const rawRescheduleDate =
+    stop.rescheduled_date || stop.order?.rescheduled_date || stop.pod?.rescheduled_date;
 
-  // 3. Trạng thái 3 – Hẹn giao lại:
-  if (isRescheduled) {
-    if (rawRescheduleDate) {
-      const rescheduleTime = new Date(rawRescheduleDate).getTime();
-      if (!isNaN(rescheduleTime)) {
-        // Nếu CHƯA ĐẾN giờ hẹn -> DISABLE
-        if (now < rescheduleTime) {
-          return true;
-        }
-        // Nếu ĐÃ ĐẾN hoặc QUA giờ hẹn -> MỞ KHÓA LẠI
-        return false;
-      }
+  if (rawRescheduleDate) {
+    const rescheduleTime = new Date(rawRescheduleDate).getTime();
+    if (Number.isFinite(rescheduleTime)) {
+      return now < rescheduleTime;
     }
-    // Nếu có cờ hẹn lại nhưng chưa có ngày cụ thể, khóa an toàn
+  }
+
+  // Active pending stop on the current route (with no future reschedule lock) is always navigable
+  if (stop.status === 'PENDING') {
+    return false;
+  }
+
+  if (stop.status === 'FAILED' || stop.status === 'SKIPPED') {
     return true;
   }
 
-  // Nếu stop ở trạng thái SKIPPED đơn thuần không có hẹn lại
-  if (stop.status === 'SKIPPED') {
-    return true;
+  // Fallback when stop.status is not provided
+  if (!stop.status) {
+    if (stop.order?.status === 'DELIVERED' || stop.order?.status === 'FAILED') {
+      return true;
+    }
   }
 
-  // 4. Các trạng thái chờ giao bình thường (PENDING, ARRIVED, ASSIGNED...): MỞ KHÓA
   return false;
 }

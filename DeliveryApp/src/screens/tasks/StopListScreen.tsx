@@ -22,13 +22,13 @@ import {
   Alert,
   RefreshControl,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Phone,
   Navigation,
   ChevronRight,
-  CheckCircle2,
   Clock,
   AlertCircle,
   MapPin,
@@ -43,7 +43,7 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { Stop, isNavigationDisabled } from '../../types/mobile';
+import { Stop, isNavigationDisabled, getFutureRescheduleTime } from '../../types/mobile';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
 import { getQueue } from '../../lib/offlineQueue';
@@ -56,6 +56,346 @@ type StopListNavProp = CompositeNavigationProp<
   BottomTabNavigationProp<MainTabParamList>
 >;
 
+const formatShortLockTime = (epochMs: number) => {
+  const d = new Date(epochMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  return `${hh}:${mm} ${dd}/${mo}`;
+};
+
+const formatCod = (amount?: number) => {
+  if (!amount || amount <= 0) return '0 ₫';
+  return `${amount.toLocaleString('vi-VN')} ₫`;
+};
+
+const formatRescheduleDate = (dateStr?: string | null) => {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return String(dateStr);
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = d.getFullYear();
+    const hours = d.getHours();
+    const mins = String(d.getMinutes()).padStart(2, '0');
+    if (hours === 0 && mins === '00') {
+      return `${day}/${month}/${year}`;
+    }
+    return `${String(hours).padStart(2, '0')}:${mins} - ${day}/${month}/${year}`;
+  } catch {
+    return String(dateStr);
+  }
+};
+
+const getStatusBadge = (item: Stop, futureLockMs: number | null) => {
+  const rawRescheduleDate =
+    item.rescheduled_date || item.order?.rescheduled_date || item.pod?.rescheduled_date;
+  const isRescheduled =
+    Boolean(rawRescheduleDate) ||
+    (item.status === 'SKIPPED' && !!(item.failure_reason || item.order?.failure_reason));
+
+  if (futureLockMs !== null) {
+    return {
+      label: `Hẹn giao: ${formatShortLockTime(futureLockMs)}`,
+      color: '#D97706',
+      bgColor: '#FFFBEB',
+      borderColor: '#FDE68A',
+      dotColor: '#D97706',
+      accentColor: '#D97706',
+    };
+  }
+
+  if (isRescheduled && item.status !== 'PENDING' && item.status !== 'ARRIVED') {
+    return {
+      label: 'Hẹn giao lại',
+      color: '#D97706',
+      bgColor: '#FFFBEB',
+      borderColor: '#FDE68A',
+      dotColor: '#D97706',
+      accentColor: '#D97706',
+    };
+  }
+
+  switch (item.status) {
+    case 'COMPLETED':
+      return {
+        label: 'Đã giao',
+        color: '#059669',
+        bgColor: '#ECFDF5',
+        borderColor: '#A7F3D0',
+        dotColor: '#059669',
+        accentColor: '#059669',
+      };
+    case 'ARRIVED':
+      return {
+        label: 'Đã đến nơi',
+        color: '#2563EB',
+        bgColor: '#EFF6FF',
+        borderColor: '#BFDBFE',
+        dotColor: '#2563EB',
+        accentColor: '#2563EB',
+      };
+    case 'PENDING':
+      return {
+        label: 'Chờ giao',
+        color: '#D97706',
+        bgColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        dotColor: '#D97706',
+        accentColor: item.order?.cod_amount > 0 ? '#D92D20' : '#0F172A',
+      };
+    case 'FAILED':
+      return {
+        label: 'Giao thất bại',
+        color: '#DC2626',
+        bgColor: '#FEF2F2',
+        borderColor: '#FECACA',
+        dotColor: '#DC2626',
+        accentColor: '#DC2626',
+      };
+    case 'SKIPPED':
+      return {
+        label: 'Đã bỏ qua',
+        color: '#475569',
+        bgColor: '#F1F5F9',
+        borderColor: '#E2E8F0',
+        dotColor: '#94A3B8',
+        accentColor: '#94A3B8',
+      };
+    default:
+      return {
+        label: 'Chờ giao',
+        color: '#D97706',
+        bgColor: '#FFFBEB',
+        borderColor: '#FDE68A',
+        dotColor: '#D97706',
+        accentColor: '#0F172A',
+      };
+  }
+};
+
+interface StopListCardProps {
+  item: Stop;
+  isPendingSync: boolean;
+  futureLockMs: number | null;
+  isNavDisabled: boolean;
+  onPressStop: (stopId: string) => void;
+  onCallCustomer: (phone?: string | null, receiverName?: string) => void;
+  onNavigateStop: (
+    lat?: number | null,
+    lng?: number | null,
+    address?: string,
+    customerName?: string,
+    stopId?: string,
+    customerPhone?: string,
+    orderCode?: string,
+  ) => void;
+}
+
+const StopListCard = React.memo(function StopListCard({
+  item,
+  isPendingSync,
+  futureLockMs,
+  isNavDisabled,
+  onPressStop,
+  onCallCustomer,
+  onNavigateStop,
+}: StopListCardProps) {
+    const isCompleted = item.status === 'COMPLETED';
+    const isFailed = item.status === 'FAILED';
+    const rawRescheduleDate =
+      item.rescheduled_date || item.order?.rescheduled_date || item.pod?.rescheduled_date;
+    const isRescheduled =
+      Boolean(rawRescheduleDate) ||
+      (item.status === 'SKIPPED' && !!(item.failure_reason || item.order?.failure_reason));
+    const isDone = isCompleted || isFailed || futureLockMs !== null;
+    const badge = getStatusBadge(item, futureLockMs);
+    const hasCod = item.order.cod_amount > 0;
+    const rescheduleDateText = formatRescheduleDate(rawRescheduleDate);
+    const rescheduleReason = item.failure_reason || item.order?.failure_reason;
+
+    return (
+      <TouchableOpacity
+        style={[
+          styles.card,
+          { borderLeftColor: badge.accentColor },
+          isDone && styles.cardCompleted,
+        ]}
+        activeOpacity={0.85}
+        onPress={() => onPressStop(item.id)}
+      >
+        {/* ── Card Top: Sequence + Code + Status Badge ── */}
+        <View style={styles.cardHeaderRow}>
+          <View
+            style={[
+              styles.sequenceBadge,
+              item.status === 'ARRIVED' && styles.sequenceBadgeArrived,
+              isCompleted && styles.sequenceBadgeSuccess,
+              isFailed && styles.sequenceBadgeFailed,
+              isRescheduled && styles.sequenceBadgeRescheduled,
+            ]}
+          >
+            <Text style={styles.sequenceText}>#{item.sequence_no}</Text>
+          </View>
+
+          <View style={styles.orderCodeWrapper}>
+            <Text style={styles.orderCodeText} numberOfLines={1}>
+              {item.order.code || `Đơn hàng #${item.sequence_no}`}
+            </Text>
+          </View>
+
+          {isPendingSync ? (
+            <View style={styles.pendingSyncBadge}>
+              <View style={[styles.badgeDot, { backgroundColor: '#D97706' }]} />
+              <Text style={styles.pendingSyncText}>Chờ đồng bộ</Text>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.statusBadge,
+                {
+                  backgroundColor: badge.bgColor,
+                  borderColor: badge.borderColor,
+                },
+              ]}
+            >
+              <View style={[styles.badgeDot, { backgroundColor: badge.dotColor }]} />
+              <Text style={[styles.statusBadgeText, { color: badge.color }]}>{badge.label}</Text>
+            </View>
+          )}
+        </View>
+
+        {/* ── Customer Info ── */}
+        <View style={styles.cardBody}>
+          <View style={styles.customerRow}>
+            <Text style={styles.receiverName} numberOfLines={1}>
+              {item.order.receiver_name || 'Khách hàng'}
+            </Text>
+            {item.order.receiver_phone ? (
+              <Text style={styles.receiverPhone}>{item.order.receiver_phone}</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.addressRow}>
+            <MapPin color={COLORS.textSecondary} size={15} style={styles.addressIcon} />
+            <Text style={styles.addressText} numberOfLines={2}>
+              {item.order.delivery_address || 'Địa chỉ chưa cập nhật'}
+            </Text>
+          </View>
+
+          {isRescheduled ? (
+            <View style={styles.rescheduledNoticeBox}>
+              <View style={styles.rescheduledNoticeHeader}>
+                <Clock color="#D97706" size={13} style={{ marginRight: 6 }} />
+                <Text style={styles.rescheduledNoticeTitle}>
+                  {rescheduleDateText ? `Hẹn giao lại: ${rescheduleDateText}` : 'Đã hẹn ngày giao lại'}
+                </Text>
+              </View>
+              {rescheduleReason ? (
+                <Text style={styles.rescheduledNoticeReason} numberOfLines={2}>
+                  Lý do: {rescheduleReason}
+                </Text>
+              ) : null}
+            </View>
+          ) : isFailed && rescheduleReason ? (
+            <View style={styles.failedNoticeBox}>
+              <View style={styles.failedNoticeHeader}>
+                <AlertCircle color="#DC2626" size={13} style={{ marginRight: 6 }} />
+                <Text style={styles.failedNoticeTitle} numberOfLines={2}>
+                  Lý do thất bại: {rescheduleReason}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.metaRow}>
+            {hasCod ? (
+              <View style={styles.codBadge}>
+                <Banknote color="#D92D20" size={14} />
+                <Text style={styles.codBadgeText}>Thu COD: {formatCod(item.order.cod_amount)}</Text>
+              </View>
+            ) : (
+              <View style={styles.noCodBadge}>
+                <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
+              </View>
+            )}
+
+            <View style={styles.viewDetailIndicator}>
+              <Text style={styles.viewDetailText}>Chi tiết</Text>
+              <ChevronRight color={COLORS.inactive} size={16} />
+            </View>
+          </View>
+        </View>
+
+        {/* ── Quick Actions Footer (KLTN-79) ── */}
+        <View style={styles.actionFooter}>
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => onCallCustomer(item.order.receiver_phone, item.order.receiver_name)}
+            activeOpacity={0.7}
+          >
+            <View style={[styles.actionIconCircle, { backgroundColor: '#F1F5F9' }]}>
+              <Phone color="#0F172A" size={15} />
+            </View>
+            <Text style={[styles.actionBtnText, { color: '#0F172A' }]}>Gọi khách</Text>
+          </TouchableOpacity>
+
+          <View style={styles.actionDivider} />
+
+          <TouchableOpacity
+            style={[
+              styles.actionBtn,
+              isNavDisabled && futureLockMs === null && styles.actionBtnDisabled,
+            ]}
+            disabled={isNavDisabled}
+            onPress={() =>
+              onNavigateStop(
+                item.order.lat,
+                item.order.lng,
+                item.order.delivery_address,
+                item.order.receiver_name,
+                item.id,
+                item.order.receiver_phone,
+                item.order.code,
+              )
+            }
+            activeOpacity={0.7}
+          >
+            <View
+              style={[
+                styles.actionIconCircle,
+                {
+                  backgroundColor:
+                    futureLockMs !== null ? '#FFFBEB' : isNavDisabled ? '#F1F5F9' : '#EFF6FF',
+                },
+              ]}
+            >
+              {futureLockMs !== null ? (
+                <Clock color="#D97706" size={15} />
+              ) : (
+                <Navigation color={isNavDisabled ? '#94A3B8' : '#2563EB'} size={15} />
+              )}
+            </View>
+            <Text
+              style={[
+                styles.actionBtnText,
+                {
+                  color: futureLockMs !== null ? '#B45309' : isNavDisabled ? '#94A3B8' : '#2563EB',
+                  fontVariant: ['tabular-nums'],
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {futureLockMs !== null ? `Hẹn giao: ${formatShortLockTime(futureLockMs)}` : 'Chỉ đường'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </TouchableOpacity>
+    );
+});
+
 export const StopListScreen = () => {
   const { stops, route, isLoadingRoute, refreshRoute } = useAppContext();
   const { accessToken } = useAuth();
@@ -64,13 +404,22 @@ export const StopListScreen = () => {
   const [pendingSyncStopIds, setPendingSyncStopIds] = useState<Set<string>>(new Set());
   const [currentTime, setCurrentTime] = useState(Date.now());
 
-  // Tự động kiểm tra thời gian thực mỗi 10s để mở lại nút khi chạm mốc giờ hẹn
+  const hasRescheduledStops = useMemo(
+    () =>
+      stops.some((s) =>
+        Boolean(s.rescheduled_date || s.order?.rescheduled_date || s.pod?.rescheduled_date),
+      ),
+    [stops],
+  );
+
+  // Tự động kiểm tra thời gian thực mỗi 10s (chỉ khi có đơn hẹn giờ) để mở lại nút khi chạm mốc giờ hẹn
   useEffect(() => {
+    if (!hasRescheduledStops) return;
     const timer = setInterval(() => {
       setCurrentTime(Date.now());
     }, 10000);
     return () => clearInterval(timer);
-  }, []);
+  }, [hasRescheduledStops]);
 
   // Tải danh sách các điểm dừng đang có tác vụ chờ đồng bộ ngoại tuyến
   useFocusEffect(
@@ -159,7 +508,7 @@ export const StopListScreen = () => {
   }, [refreshRoute]);
 
   // ─── 3. Gọi điện nhanh cho khách hàng (KLTN-79) ─────────────────────────────
-  const handleCallCustomer = async (phone?: string | null, receiverName?: string) => {
+  const handleCallCustomer = useCallback(async (phone?: string | null, receiverName?: string) => {
     if (!phone || !phone.trim()) {
       Alert.alert(
         'Không có số điện thoại',
@@ -196,134 +545,101 @@ export const StopListScreen = () => {
     } catch {
       Alert.alert('Lỗi', 'Không thể khởi chạy ứng dụng gọi điện trên thiết bị.');
     }
-  };
+  }, []);
 
-  // ─── 4. Điều hướng trực tiếp trong app (In-App Live Navigation 3D) ─────
-  const handleStartInAppNavigation = (
-    lat?: number | null,
-    lng?: number | null,
-    address?: string,
-    customerName?: string,
-    stopId?: string,
-    customerPhone?: string,
-    orderCode?: string
-  ) => {
-    if (lat == null || lng == null || isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) {
-      Alert.alert(
-        'Không có tọa độ GPS',
-        `Địa chỉ "${address || 'này'}" chưa có tọa độ định vị chính xác để chỉ đường.`,
-        [{ text: 'Đã hiểu' }]
-      );
-      return;
-    }
+  // ─── 4. Điều hướng trực tiếp trong app (In-App Live Navigation 3D + Address Fallback) ─────
+  const handleStartInAppNavigation = useCallback(
+    (
+      lat?: number | null,
+      lng?: number | null,
+      address?: string,
+      customerName?: string,
+      stopId?: string,
+      customerPhone?: string,
+      orderCode?: string,
+    ) => {
+      const nLat = Number(lat);
+      const nLng = Number(lng);
+      const hasValidCoords =
+        lat != null &&
+        lng != null &&
+        Number.isFinite(nLat) &&
+        Number.isFinite(nLng) &&
+        !(nLat === 0 && nLng === 0) &&
+        nLat !== 0 &&
+        nLng !== 0;
 
-    navigation.navigate('LiveNavigationScreen', {
-      destination: {
-        latitude: Number(lat),
-        longitude: Number(lng),
-      },
-      address: address || '',
-      customerName: customerName || 'Khách hàng',
-      customerPhone,
-      orderCode,
-      stopId,
-    });
-  };
+      if (!hasValidCoords) {
+        // Fallback: mở bản đồ chỉ đường theo chuỗi địa chỉ nếu đơn chưa có lat/lng
+        if (address && address.trim().length > 0) {
+          const encodedAddr = encodeURIComponent(address.trim());
+          const mapUrl = Platform.select({
+            ios: `maps:0,0?q=${encodedAddr}`,
+            android: `geo:0,0?q=${encodedAddr}`,
+            default: `https://www.google.com/maps/dir/?api=1&destination=${encodedAddr}`,
+          });
+          Linking.openURL(mapUrl!).catch(() => {
+            Linking.openURL(
+              `https://www.google.com/maps/dir/?api=1&destination=${encodedAddr}`,
+            ).catch(() => {
+              Alert.alert('Lỗi', 'Không thể mở ứng dụng bản đồ chỉ đường.');
+            });
+          });
+          return;
+        }
 
-  // ─── 5. Cấu hình hiển thị trạng thái (Màu sắc + Icon + Nhãn rõ ràng) ───────
-  const getStatusBadge = (item: Stop) => {
-    const isRescheduled =
-      item.order?.status === 'RESCHEDULED' ||
-      !!item.rescheduled_date ||
-      !!item.order?.rescheduled_date ||
-      (item.status === 'SKIPPED' && !!(item.failure_reason || item.order?.failure_reason));
-
-    if (isRescheduled) {
-      return {
-        label: '📅 Hẹn giao lại',
-        color: '#D97706',
-        bgColor: '#FEF3C7',
-        borderColor: '#FCD34D',
-        icon: <Clock color="#D97706" size={13} />,
-      };
-    }
-
-    switch (item.status) {
-      case 'COMPLETED':
-        return {
-          label: 'Đã giao',
-          color: '#15803D',
-          bgColor: '#DCFCE7',
-          borderColor: '#86EFAC',
-          icon: <CheckCircle2 color="#15803D" size={13} />,
-        };
-      case 'ARRIVED':
-        return {
-          label: 'Đã đến nơi',
-          color: '#1D4ED8',
-          bgColor: '#DBEAFE',
-          borderColor: '#93C5FD',
-          icon: <MapPin color="#1D4ED8" size={13} />,
-        };
-      case 'PENDING':
-        return {
-          label: 'Chờ giao',
-          color: '#B45309',
-          bgColor: '#FEF3C7',
-          borderColor: '#FDE68A',
-          icon: <Clock color="#B45309" size={13} />,
-        };
-      case 'FAILED':
-        return {
-          label: 'Giao thất bại',
-          color: '#B91C1C',
-          bgColor: '#FEE2E2',
-          borderColor: '#FCA5A5',
-          icon: <AlertCircle color="#B91C1C" size={13} />,
-        };
-      case 'SKIPPED':
-        return {
-          label: 'Đã bỏ qua',
-          color: '#4B5563',
-          bgColor: '#F3F4F6',
-          borderColor: '#E5E7EB',
-          icon: <RotateCcw color="#4B5563" size={13} />,
-        };
-      default:
-        return {
-          label: 'Chờ giao',
-          color: '#B45309',
-          bgColor: '#FEF3C7',
-          borderColor: '#FDE68A',
-          icon: <Clock color="#B45309" size={13} />,
-        };
-    }
-  };
-
-  // ─── 6. Định dạng tiền tệ VNĐ & Thời gian hẹn lại ─────────────────────────
-  const formatCod = (amount?: number) => {
-    if (!amount || amount <= 0) return '0 ₫';
-    return `${amount.toLocaleString('vi-VN')} ₫`;
-  };
-
-  const formatRescheduleDate = (dateStr?: string | null) => {
-    if (!dateStr) return '';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return String(dateStr);
-      const day = String(d.getDate()).padStart(2, '0');
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const year = d.getFullYear();
-      const hours = d.getHours();
-      const mins = String(d.getMinutes()).padStart(2, '0');
-      if (hours === 0 && mins === '00') {
-        return `${day}/${month}/${year}`;
+        Alert.alert(
+          'Không có tọa độ GPS',
+          `Địa chỉ "${address || 'này'}" chưa có tọa độ định vị chính xác để chỉ đường.`,
+          [{ text: 'Đã hiểu' }],
+        );
+        return;
       }
-      return `${String(hours).padStart(2, '0')}:${mins} - ${day}/${month}/${year}`;
-    } catch {
-      return String(dateStr);
-    }
-  };
+
+      navigation.navigate('LiveNavigationScreen', {
+        destination: {
+          latitude: nLat,
+          longitude: nLng,
+        },
+        address: address || '',
+        customerName: customerName || 'Khách hàng',
+        customerPhone,
+        orderCode,
+        stopId,
+      });
+    },
+    [navigation],
+  );
+
+  const handlePressStop = useCallback(
+    (stopId: string) => {
+      navigation.navigate('StopDetail', { stopId });
+    },
+    [navigation],
+  );
+
+  const extractStopKey = useCallback((item: Stop) => item.id, []);
+
+  const renderStopItem = useCallback(
+    ({ item }: { item: Stop }) => (
+      <StopListCard
+        item={item}
+        isPendingSync={pendingSyncStopIds.has(item.id)}
+        futureLockMs={getFutureRescheduleTime(item, currentTime)}
+        isNavDisabled={isNavigationDisabled(item, currentTime)}
+        onPressStop={handlePressStop}
+        onCallCustomer={handleCallCustomer}
+        onNavigateStop={handleStartInAppNavigation}
+      />
+    ),
+    [
+      pendingSyncStopIds,
+      currentTime,
+      handlePressStop,
+      handleCallCustomer,
+      handleStartInAppNavigation,
+    ],
+  );
 
   return (
     <SafeAreaView style={COMMON_STYLES.container} edges={['top']}>
@@ -391,7 +707,7 @@ export const StopListScreen = () => {
           <TouchableOpacity
             style={[
               styles.statPill,
-              { backgroundColor: '#FEF3C7' },
+              styles.statPillPendingBase,
               statusFilter === 'PENDING' && styles.statPillActivePending,
             ]}
             activeOpacity={0.7}
@@ -400,7 +716,7 @@ export const StopListScreen = () => {
             <Text
               style={[
                 styles.statPillLabel,
-                { color: '#B45309' },
+                { color: '#D97706' },
                 statusFilter === 'PENDING' && styles.statPillActiveTextPending,
               ]}
             >
@@ -409,7 +725,7 @@ export const StopListScreen = () => {
             <Text
               style={[
                 styles.statPillValue,
-                { color: '#B45309' },
+                { color: '#D97706' },
                 statusFilter === 'PENDING' && styles.statPillActiveValuePending,
               ]}
             >
@@ -420,7 +736,7 @@ export const StopListScreen = () => {
           <TouchableOpacity
             style={[
               styles.statPill,
-              { backgroundColor: '#DCFCE7' },
+              styles.statPillCompletedBase,
               statusFilter === 'COMPLETED' && styles.statPillActiveCompleted,
             ]}
             activeOpacity={0.7}
@@ -429,7 +745,7 @@ export const StopListScreen = () => {
             <Text
               style={[
                 styles.statPillLabel,
-                { color: '#15803D' },
+                { color: '#059669' },
                 statusFilter === 'COMPLETED' && styles.statPillActiveTextCompleted,
               ]}
             >
@@ -438,7 +754,7 @@ export const StopListScreen = () => {
             <Text
               style={[
                 styles.statPillValue,
-                { color: '#15803D' },
+                { color: '#059669' },
                 statusFilter === 'COMPLETED' && styles.statPillActiveValueCompleted,
               ]}
             >
@@ -488,7 +804,12 @@ export const StopListScreen = () => {
       ) : (
         <FlatList
           data={displayedStops}
-          keyExtractor={(item) => item.id}
+          keyExtractor={extractStopKey}
+          renderItem={renderStopItem}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={true}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
@@ -498,201 +819,6 @@ export const StopListScreen = () => {
               tintColor={COLORS.primary}
             />
           }
-          renderItem={({ item }) => {
-            const isCompleted = item.status === 'COMPLETED';
-            const isFailed = item.status === 'FAILED';
-            const isRescheduled =
-              item.order?.status === 'RESCHEDULED' ||
-              !!item.rescheduled_date ||
-              !!item.order?.rescheduled_date ||
-              (item.status === 'SKIPPED' && !!(item.failure_reason || item.order?.failure_reason));
-            const isDone = isCompleted || isFailed || isRescheduled;
-            const isNavDisabled = isNavigationDisabled(item, currentTime);
-            const badge = getStatusBadge(item);
-            const hasCod = item.order.cod_amount > 0;
-            const rawRescheduleDate = item.rescheduled_date || item.order?.rescheduled_date;
-            const rescheduleDateText = formatRescheduleDate(rawRescheduleDate);
-            const rescheduleReason = item.failure_reason || item.order?.failure_reason;
-
-            return (
-              <TouchableOpacity
-                style={[
-                  styles.card,
-                  isDone && styles.cardCompleted,
-                ]}
-                activeOpacity={0.85}
-                onPress={() => navigation.navigate('StopDetail', { stopId: item.id })}
-              >
-                {/* ── Card Top: Sequence + Code + Status Badge ── */}
-                <View style={styles.cardHeaderRow}>
-                  {/* Sequence Badge (1 -> N) */}
-                  <View
-                    style={[
-                      styles.sequenceBadge,
-                      isCompleted && styles.sequenceBadgeSuccess,
-                      isFailed && styles.sequenceBadgeFailed,
-                      isRescheduled && styles.sequenceBadgeRescheduled,
-                    ]}
-                  >
-                    <Text style={styles.sequenceText}>#{item.sequence_no}</Text>
-                  </View>
-
-                  {/* Order Code */}
-                  <View style={styles.orderCodeWrapper}>
-                    <Text style={styles.orderCodeText} numberOfLines={1}>
-                      {item.order.code || `Đơn hàng #${item.sequence_no}`}
-                    </Text>
-                  </View>
-
-                  {/* Status Badge (Icon + Text) */}
-                  {pendingSyncStopIds.has(item.id) ? (
-                    <View style={styles.pendingSyncBadge}>
-                      <RefreshCw color="#D97706" size={11} style={{ marginRight: 4 }} />
-                      <Text style={styles.pendingSyncText}>Chờ đồng bộ</Text>
-                    </View>
-                  ) : (
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        {
-                          backgroundColor: badge.bgColor,
-                          borderColor: badge.borderColor,
-                        },
-                      ]}
-                    >
-                      {badge.icon}
-                      <Text style={[styles.statusBadgeText, { color: badge.color }]}>
-                        {badge.label}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {/* ── Customer Info ── */}
-                <View style={styles.cardBody}>
-                  <View style={styles.customerRow}>
-                    <Text style={styles.receiverName} numberOfLines={1}>
-                      {item.order.receiver_name || 'Khách hàng'}
-                    </Text>
-                    {item.order.receiver_phone ? (
-                      <Text style={styles.receiverPhone}>{item.order.receiver_phone}</Text>
-                    ) : null}
-                  </View>
-
-                  {/* Address */}
-                  <View style={styles.addressRow}>
-                    <MapPin color={COLORS.textSecondary} size={15} style={styles.addressIcon} />
-                    <Text style={styles.addressText} numberOfLines={2}>
-                      {item.order.delivery_address || 'Địa chỉ chưa cập nhật'}
-                    </Text>
-                  </View>
-
-                  {/* Notice Box nếu đơn bị Hẹn giao lại hoặc Giao thất bại */}
-                  {isRescheduled ? (
-                    <View style={styles.rescheduledNoticeBox}>
-                      <View style={styles.rescheduledNoticeHeader}>
-                        <Clock color="#D97706" size={13} style={{ marginRight: 6 }} />
-                        <Text style={styles.rescheduledNoticeTitle}>
-                          {rescheduleDateText
-                            ? `Hẹn giao lại: ${rescheduleDateText}`
-                            : 'Đã hẹn ngày giao lại'}
-                        </Text>
-                      </View>
-                      {rescheduleReason ? (
-                        <Text style={styles.rescheduledNoticeReason} numberOfLines={2}>
-                          Lý do: {rescheduleReason}
-                        </Text>
-                      ) : null}
-                    </View>
-                  ) : isFailed && rescheduleReason ? (
-                    <View style={styles.failedNoticeBox}>
-                      <View style={styles.failedNoticeHeader}>
-                        <AlertCircle color="#B91C1C" size={13} style={{ marginRight: 6 }} />
-                        <Text style={styles.failedNoticeTitle} numberOfLines={2}>
-                          Lý do thất bại: {rescheduleReason}
-                        </Text>
-                      </View>
-                    </View>
-                  ) : null}
-
-                  {/* COD Tag */}
-                  <View style={styles.metaRow}>
-                    {hasCod ? (
-                      <View style={styles.codBadge}>
-                        <Banknote color="#E11D48" size={14} />
-                        <Text style={styles.codBadgeText}>
-                          Thu COD: {formatCod(item.order.cod_amount)}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View style={styles.noCodBadge}>
-                        <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
-                      </View>
-                    )}
-
-                    <View style={styles.viewDetailIndicator}>
-                      <Text style={styles.viewDetailText}>Chi tiết</Text>
-                      <ChevronRight color={COLORS.inactive} size={16} />
-                    </View>
-                  </View>
-                </View>
-
-                {/* ── Quick Actions Footer (KLTN-79) ── */}
-                <View style={styles.actionFooter}>
-                  {/* Nút Gọi điện nhanh */}
-                  <TouchableOpacity
-                    style={styles.actionBtn}
-                    onPress={() =>
-                      handleCallCustomer(item.order.receiver_phone, item.order.receiver_name)
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <View style={[styles.actionIconCircle, { backgroundColor: '#EEF2FF' }]}>
-                      <Phone color="#4F46E5" size={16} />
-                    </View>
-                    <Text style={[styles.actionBtnText, { color: '#4F46E5' }]}>Gọi khách</Text>
-                  </TouchableOpacity>
-
-                  <View style={styles.actionDivider} />
-
-                  {/* Nút Chỉ đường trực tiếp (In-App Live Navigation 3D) */}
-                  <TouchableOpacity
-                    style={[styles.actionBtn, isNavDisabled && styles.actionBtnDisabled]}
-                    disabled={isNavDisabled}
-                    onPress={() =>
-                      handleStartInAppNavigation(
-                        item.order.lat,
-                        item.order.lng,
-                        item.order.delivery_address,
-                        item.order.receiver_name,
-                        item.id,
-                        item.order.receiver_phone,
-                        item.order.code
-                      )
-                    }
-                    activeOpacity={0.7}
-                  >
-                    <View
-                      style={[
-                        styles.actionIconCircle,
-                        { backgroundColor: isNavDisabled ? '#F1F5F9' : '#ECFDF5' },
-                      ]}
-                    >
-                      <Navigation color={isNavDisabled ? '#94A3B8' : '#059669'} size={16} />
-                    </View>
-                    <Text
-                      style={[
-                        styles.actionBtnText,
-                        { color: isNavDisabled ? '#94A3B8' : '#059669' },
-                      ]}
-                    >
-                      Chỉ đường
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
-            );
-          }}
         />
       )}
     </SafeAreaView>
@@ -705,7 +831,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     paddingHorizontal: SIZES.padding_md,
     paddingTop: SIZES.padding_md,
-    paddingBottom: SIZES.padding_sm,
+    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -716,30 +842,33 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   headerSubtitle: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   historyIconBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     height: 38,
     paddingHorizontal: 12,
-    borderRadius: 19,
-    backgroundColor: '#FFF1F2',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#FFE4E6',
+    borderColor: '#E2E8F0',
   },
   historyBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    color: COLORS.primary,
+    color: COLORS.textPrimary,
   },
   refreshIconBtn: {
     width: 38,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: '#FFF1F2',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -754,24 +883,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#F3F4F6',
-    paddingVertical: 6,
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 7,
     paddingHorizontal: 8,
-    borderRadius: SIZES.radius_sm,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  statPillPendingBase: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  statPillCompletedBase: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
   },
   statPillActiveAll: {
-    borderColor: '#334155',
-    backgroundColor: '#E2E8F0',
+    borderColor: '#0F172A',
+    backgroundColor: '#F1F5F9',
   },
   statPillActivePending: {
     borderColor: '#D97706',
     backgroundColor: '#FEF3C7',
   },
   statPillActiveCompleted: {
-    borderColor: '#16A34A',
-    backgroundColor: '#DCFCE7',
+    borderColor: '#059669',
+    backgroundColor: '#D1FAE5',
   },
   statPillActiveTextAll: {
     color: '#0F172A',
@@ -790,93 +927,105 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   statPillActiveTextCompleted: {
-    color: '#166534',
+    color: '#065F46',
     fontWeight: '700',
   },
   statPillActiveValueCompleted: {
-    color: '#166534',
+    color: '#065F46',
     fontWeight: '800',
   },
   statPillLabel: {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.textSecondary,
   },
   statPillValue: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   listContent: {
     padding: SIZES.padding_md,
     paddingBottom: 40,
   },
   card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radius_lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: SIZES.padding_md,
+    borderColor: '#E2E8F0',
+    borderLeftWidth: 3,
+    borderLeftColor: '#0F172A',
+    marginBottom: 12,
     overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
     shadowRadius: 4,
-    elevation: 2,
+    elevation: 1,
   },
   cardCompleted: {
-    opacity: 0.85,
-    backgroundColor: '#FDFDFD',
+    opacity: 0.9,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: SIZES.padding_md,
+    paddingHorizontal: 14,
     paddingTop: 12,
-    paddingBottom: 8,
+    paddingBottom: 9,
     borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
+    borderBottomColor: '#F1F5F9',
   },
   sequenceBadge: {
-    backgroundColor: COLORS.primary,
-    minWidth: 32,
-    height: 32,
-    borderRadius: 16,
-    paddingHorizontal: 8,
+    backgroundColor: '#0F172A',
+    minWidth: 28,
+    height: 26,
+    borderRadius: 6,
+    paddingHorizontal: 7,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 10,
+    marginRight: 8,
+  },
+  sequenceBadgeArrived: {
+    backgroundColor: '#2563EB',
   },
   sequenceBadgeSuccess: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#059669',
   },
   sequenceBadgeFailed: {
-    backgroundColor: '#EF4444',
+    backgroundColor: '#DC2626',
   },
   sequenceBadgeRescheduled: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: '#D97706',
   },
   sequenceText: {
     color: '#FFF',
-    fontWeight: 'bold',
-    fontSize: 13,
+    fontWeight: '700',
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   orderCodeWrapper: {
     flex: 1,
   },
   orderCodeText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 6,
     borderWidth: 1,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusBadgeText: {
     fontSize: 11,
@@ -885,10 +1034,11 @@ const styles = StyleSheet.create({
   pendingSyncBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF3C7',
+    gap: 6,
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: '#FCD34D',
-    borderRadius: 12,
+    borderColor: '#FDE68A',
+    borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
@@ -900,7 +1050,7 @@ const styles = StyleSheet.create({
   rescheduledNoticeBox: {
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
-    borderColor: '#FCD34D',
+    borderColor: '#FDE68A',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -915,6 +1065,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#B45309',
+    fontVariant: ['tabular-nums'],
   },
   rescheduledNoticeReason: {
     fontSize: 12,
@@ -938,29 +1089,31 @@ const styles = StyleSheet.create({
   failedNoticeTitle: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#B91C1C',
+    color: '#DC2626',
   },
   cardBody: {
-    padding: SIZES.padding_md,
+    paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 10,
+    paddingBottom: 12,
   },
   customerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 6,
+    gap: 8,
   },
   receiverName: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: COLORS.textPrimary,
     flex: 1,
   },
   receiverPhone: {
     fontSize: 13,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
+    color: '#0F172A',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   addressRow: {
     flexDirection: 'row',
@@ -974,7 +1127,7 @@ const styles = StyleSheet.create({
   addressText: {
     flex: 1,
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     color: COLORS.textSecondary,
   },
   metaRow: {
@@ -986,29 +1139,33 @@ const styles = StyleSheet.create({
   codBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#FFF1F2',
+    gap: 6,
+    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FECDD3',
-    paddingHorizontal: 10,
+    borderColor: '#FECACA',
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 20,
+    borderRadius: 6,
   },
   codBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#E11D48',
+    color: '#D92D20',
+    fontVariant: ['tabular-nums'],
   },
   noCodBadge: {
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 20,
+    borderRadius: 6,
   },
   noCodBadgeText: {
     fontSize: 12,
     color: COLORS.textSecondary,
     fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   viewDetailIndicator: {
     flexDirection: 'row',
@@ -1017,13 +1174,14 @@ const styles = StyleSheet.create({
   },
   viewDetailText: {
     fontSize: 12,
-    color: COLORS.inactive,
+    fontWeight: '600',
+    color: '#64748B',
   },
   actionFooter: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    backgroundColor: '#FAFAFA',
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
   },
   actionBtn: {
     flex: 1,
@@ -1031,25 +1189,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 12,
+    minHeight: 48,
+    paddingVertical: 10,
   },
   actionBtnDisabled: {
-    opacity: 0.55,
+    opacity: 0.5,
   },
   actionIconCircle: {
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: 6,
     justifyContent: 'center',
     alignItems: 'center',
   },
   actionBtnText: {
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
   actionDivider: {
     width: 1,
-    backgroundColor: COLORS.border,
+    backgroundColor: '#F1F5F9',
   },
   centerContainer: {
     flex: 1,
@@ -1063,10 +1222,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
   },
   emptyIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#F3F4F6',
+    width: 68,
+    height: 68,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1078,16 +1239,17 @@ const styles = StyleSheet.create({
   reloadButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
     backgroundColor: COLORS.primary,
-    paddingVertical: 12,
+    minHeight: 48,
     paddingHorizontal: 20,
-    borderRadius: SIZES.radius_md,
+    borderRadius: 8,
     marginTop: 20,
   },
   reloadButtonText: {
     color: '#FFF',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: 14,
   },
 });

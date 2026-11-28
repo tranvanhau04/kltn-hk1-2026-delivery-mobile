@@ -24,7 +24,6 @@ import {
   Wifi,
   WifiOff,
   Activity,
-  Radio,
 } from 'lucide-react-native';
 import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAuth } from '../../context/AuthContext';
@@ -63,21 +62,25 @@ const CapacityBar = ({
   const pct = Math.min(Math.round(rawRatio * 100), 100);
 
   let barColor = COLORS.success;
-  let badgeBg = '#D1FAE5';
-  let badgeText = '#065F46';
+  let badgeBg = '#ECFDF5';
+  let badgeBorder = '#A7F3D0';
+  let badgeText = '#059669';
 
   if (colorOverride) {
     barColor = colorOverride;
     badgeBg = '#EFF6FF';
+    badgeBorder = '#BFDBFE';
     badgeText = colorOverride;
   } else if (pct >= dangerThreshold) {
-    barColor = '#EF4444';
-    badgeBg = '#FEE2E2';
-    badgeText = '#991B1B';
+    barColor = '#DC2626';
+    badgeBg = '#FEF2F2';
+    badgeBorder = '#FECACA';
+    badgeText = '#DC2626';
   } else if (pct >= warningThreshold) {
-    barColor = '#F59E0B';
-    badgeBg = '#FEF3C7';
-    badgeText = '#92400E';
+    barColor = '#D97706';
+    badgeBg = '#FFFBEB';
+    badgeBorder = '#FDE68A';
+    badgeText = '#D97706';
   }
 
   return (
@@ -87,7 +90,7 @@ const CapacityBar = ({
           {icon}
           <Text style={styles.capLabel}>{label}</Text>
         </View>
-        <View style={[styles.capBadge, { backgroundColor: badgeBg }]}>
+        <View style={[styles.capBadge, { backgroundColor: badgeBg, borderColor: badgeBorder }]}>
           <Text style={[styles.capBadgeText, { color: badgeText }]}>{pct}%</Text>
         </View>
       </View>
@@ -108,9 +111,9 @@ const CapacityBar = ({
 function renderVehicleIcon(vehicleType?: string) {
   const vt = (vehicleType || '').toUpperCase();
   if (vt.includes('TRUCK') || vt.includes('TẢI') || vt.includes('VAN')) {
-    return <Truck color={COLORS.primary} size={36} />;
+    return <Truck color={COLORS.primary} size={30} />;
   }
-  return <Bike color={COLORS.primary} size={36} />;
+  return <Bike color={COLORS.primary} size={30} />;
 }
 
 function getVehicleLabel(vehicleType?: string) {
@@ -125,23 +128,24 @@ function renderShiftBadge(shiftStatus?: string, totalAssignedOrders = 0) {
     shiftStatus === 'ONLINE_READY' || shiftStatus === 'BUSY' || shiftStatus === 'ON_DUTY';
   if (isOnline) {
     return (
-      <View style={[styles.statusBadge, { backgroundColor: '#D1FAE5' }]}>
-        <Radio color="#059669" size={13} />
+      <View style={[styles.statusBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+        <View style={[styles.badgeDot, { backgroundColor: '#059669' }]} />
         <Text style={[styles.statusBadgeText, { color: '#059669' }]}>Đang trong ca</Text>
       </View>
     );
   }
   if (totalAssignedOrders > 0) {
     return (
-      <View style={[styles.statusBadge, { backgroundColor: '#DBEAFE' }]}>
-        <Truck color="#2563EB" size={13} />
+      <View style={[styles.statusBadge, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
+        <View style={[styles.badgeDot, { backgroundColor: '#2563EB' }]} />
         <Text style={[styles.statusBadgeText, { color: '#2563EB' }]}>Đã phân công</Text>
       </View>
     );
   }
   return (
-    <View style={[styles.statusBadge, { backgroundColor: '#F3F4F6' }]}>
-      <Text style={[styles.statusBadgeText, { color: '#6B7280' }]}>Chưa mở ca</Text>
+    <View style={[styles.statusBadge, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' }]}>
+      <View style={[styles.badgeDot, { backgroundColor: '#94A3B8' }]} />
+      <Text style={[styles.statusBadgeText, { color: '#475569' }]}>Chưa mở ca</Text>
     </View>
   );
 }
@@ -388,20 +392,23 @@ export const FleetScreen = () => {
   const renderGpsBadge = () => {
     if (gpsStatus === 'ACTIVE') {
       return (
-        <View style={[styles.syncBadge, { backgroundColor: '#D1FAE5' }]}>
+        <View style={[styles.syncBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+          <View style={[styles.badgeDot, { backgroundColor: '#059669' }]} />
           <Text style={[styles.syncBadgeText, { color: '#059669' }]}>Đang hoạt động</Text>
         </View>
       );
     }
     if (gpsStatus === 'READY') {
       return (
-        <View style={[styles.syncBadge, { backgroundColor: '#D1FAE5' }]}>
+        <View style={[styles.syncBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
+          <View style={[styles.badgeDot, { backgroundColor: '#059669' }]} />
           <Text style={[styles.syncBadgeText, { color: '#059669' }]}>Đã sẵn sàng</Text>
         </View>
       );
     }
     return (
-      <View style={[styles.syncBadge, { backgroundColor: '#FEE2E2' }]}>
+      <View style={[styles.syncBadge, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+        <View style={[styles.badgeDot, { backgroundColor: '#DC2626' }]} />
         <Text style={[styles.syncBadgeText, { color: '#DC2626' }]}>Chưa kích hoạt</Text>
       </View>
     );
@@ -585,9 +592,17 @@ export const FleetScreen = () => {
                 <View
                   style={[
                     styles.syncBadge,
-                    { backgroundColor: isSocketLive ? '#D1FAE5' : '#FEF3C7' },
+                    isSocketLive
+                      ? { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }
+                      : { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
                   ]}
                 >
+                  <View
+                    style={[
+                      styles.badgeDot,
+                      { backgroundColor: isSocketLive ? '#059669' : '#D97706' },
+                    ]}
+                  />
                   <Text
                     style={[
                       styles.syncBadgeText,
@@ -604,7 +619,7 @@ export const FleetScreen = () => {
               <View style={styles.syncRow}>
                 <View style={styles.syncLeft}>
                   <Package
-                    color={pendingQueueCount > 0 ? '#F59E0B' : COLORS.textSecondary}
+                    color={pendingQueueCount > 0 ? '#D97706' : COLORS.textSecondary}
                     size={16}
                     style={{ marginRight: 8 }}
                   />
@@ -613,13 +628,21 @@ export const FleetScreen = () => {
                 <View
                   style={[
                     styles.syncBadge,
-                    { backgroundColor: pendingQueueCount > 0 ? '#FEF3C7' : '#D1FAE5' },
+                    pendingQueueCount > 0
+                      ? { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }
+                      : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
                   ]}
                 >
+                  <View
+                    style={[
+                      styles.badgeDot,
+                      { backgroundColor: pendingQueueCount > 0 ? '#D97706' : '#059669' },
+                    ]}
+                  />
                   <Text
                     style={[
                       styles.syncBadgeText,
-                      { color: pendingQueueCount > 0 ? '#D97706' : '#059669' },
+                      { color: pendingQueueCount > 0 ? '#D97706' : '#059669', fontVariant: ['tabular-nums'] },
                     ]}
                   >
                     {pendingQueueCount === 0
@@ -647,10 +670,16 @@ const styles = StyleSheet.create({
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    gap: 6,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusBadgeText: {
     fontSize: 12,
@@ -672,30 +701,35 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   vehicleIconWrap: {
-    width: 68,
-    height: 68,
-    borderRadius: 16,
-    backgroundColor: '#FEF2F2',
+    width: 60,
+    height: 60,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
   plateTag: {
-    backgroundColor: '#1A1D1F',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 8,
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
     alignSelf: 'flex-start',
     marginBottom: 6,
   },
   plateText: {
     color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 15,
-    letterSpacing: 1.2,
+    fontWeight: '700',
+    fontSize: 14,
+    letterSpacing: 1,
+    fontVariant: ['tabular-nums'],
   },
   typeBadge: {
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     alignSelf: 'flex-start',
@@ -729,17 +763,19 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   capBadge: {
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 10,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   capBadgeText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   capTrack: {
-    height: 8,
-    backgroundColor: '#E5E7EB',
+    height: 7,
+    backgroundColor: '#E2E8F0',
     borderRadius: 4,
     overflow: 'hidden',
   },
@@ -754,12 +790,14 @@ const styles = StyleSheet.create({
   },
   capDetail: {
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: '600',
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   capSubDetail: {
     fontSize: 12,
-    color: '#6B7280',
+    color: '#64748B',
+    fontVariant: ['tabular-nums'],
   },
   depotHeader: {
     flexDirection: 'row',
@@ -767,16 +805,18 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   depotIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 8,
     backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     justifyContent: 'center',
     alignItems: 'center',
   },
   zoneSubtitle: {
     fontSize: 12,
-    color: COLORS.primary,
+    color: '#D92D20',
     fontWeight: '600',
     marginTop: 2,
   },
@@ -805,7 +845,8 @@ const styles = StyleSheet.create({
   depotPhoneText: {
     fontSize: 13,
     color: COLORS.textPrimary,
-    fontWeight: '500',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   depotActions: {
     flexDirection: 'row',
@@ -817,14 +858,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 11,
-    borderRadius: SIZES.radius_md,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: 8,
     gap: 6,
   },
   depotBtnText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   syncHeader: {
     flexDirection: 'row',
@@ -835,7 +877,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
   syncLeft: {
     flexDirection: 'row',
@@ -849,20 +891,24 @@ const styles = StyleSheet.create({
   },
   syncHint: {
     fontSize: 11,
-    color: '#EF4444',
+    color: '#DC2626',
     marginTop: 2,
   },
   syncBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   syncBadgeText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
   },
   rowDivider: {
     height: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
   },
 });

@@ -305,7 +305,7 @@ export const DeliveryFailureScreen = () => {
           style={styles.backButton}
           disabled={isSubmitting}
         >
-          <ArrowLeft color={COLORS.textPrimary} size={24} />
+          <ArrowLeft color={COLORS.textPrimary} size={20} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={TYPOGRAPHY.header}>Báo cáo giao không thành công</Text>
@@ -317,7 +317,7 @@ export const DeliveryFailureScreen = () => {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 110 }}>
+        <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 120 }}>
           {/* Chọn lý do thất bại */}
           <Text style={[TYPOGRAPHY.title, { marginBottom: 8 }]}>
             Lý do giao không thành công <Text style={{ color: COLORS.danger }}>*</Text>
@@ -328,10 +328,10 @@ export const DeliveryFailureScreen = () => {
             disabled={isSubmitting}
             activeOpacity={0.8}
           >
-            <Text style={[TYPOGRAPHY.body, !selectedOption && { color: COLORS.inactive }]}>
+            <Text style={[TYPOGRAPHY.body, { flex: 1, paddingRight: 8 }, !selectedOption && { color: COLORS.inactive }]}>
               {selectedOption ? selectedOption.label : 'Chọn lý do cụ thể...'}
             </Text>
-            <ChevronDown color={COLORS.inactive} size={20} />
+            <ChevronDown color={COLORS.textSecondary} size={20} />
           </TouchableOpacity>
 
           {showDropdown && (
@@ -342,6 +342,7 @@ export const DeliveryFailureScreen = () => {
                   testID={`option-${index}`}
                   style={[
                     styles.dropdownItem,
+                    index === FAILURE_OPTIONS.length - 1 && { borderBottomWidth: 0 },
                     selectedOption?.label === option.label && styles.dropdownItemSelected,
                   ]}
                   onPress={() => {
@@ -356,9 +357,10 @@ export const DeliveryFailureScreen = () => {
                   <Text
                     style={[
                       TYPOGRAPHY.body,
+                      { flex: 1, paddingRight: 8, fontSize: 14 },
                       selectedOption?.label === option.label && {
                         color: COLORS.primary,
-                        fontWeight: 'bold',
+                        fontWeight: '700',
                       },
                     ]}
                   >
@@ -378,7 +380,7 @@ export const DeliveryFailureScreen = () => {
           {selectedOption?.action === 'RESCHEDULED' && (
             <View style={[COMMON_STYLES.card, styles.rescheduleCard]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
-                <Calendar color={COLORS.primary} size={20} style={{ marginRight: 8 }} />
+                <Calendar color={COLORS.primary} size={18} style={{ marginRight: 8 }} />
                 <Text style={[TYPOGRAPHY.title, { color: COLORS.primary }]}>
                   Chọn thời gian hẹn giao lại <Text style={{ color: COLORS.danger }}>*</Text>
                 </Text>
@@ -441,7 +443,7 @@ export const DeliveryFailureScreen = () => {
                   onPress={handleTakePhoto}
                   disabled={isSubmitting}
                 >
-                  <RotateCcw color="#FFF" size={16} />
+                  <RotateCcw color="#FFF" size={15} />
                   <Text style={styles.retakeText}>Chụp lại</Text>
                 </TouchableOpacity>
 
@@ -461,7 +463,7 @@ export const DeliveryFailureScreen = () => {
                 onPress={handleTakePhoto}
                 disabled={isSubmitting}
               >
-                <Camera color={COLORS.primary} size={28} />
+                <Camera color="#FFFFFF" size={18} />
                 <Text style={styles.cameraBtnText}>Chụp ảnh cửa đóng / số nhà</Text>
               </TouchableOpacity>
 
@@ -470,7 +472,7 @@ export const DeliveryFailureScreen = () => {
                 onPress={handlePickFromGallery}
                 disabled={isSubmitting}
               >
-                <ImageIcon color={COLORS.inactive} size={16} />
+                <ImageIcon color={COLORS.textSecondary} size={16} />
                 <Text style={styles.gallerySmallText}>Chọn từ thư viện</Text>
               </TouchableOpacity>
             </View>
@@ -483,6 +485,7 @@ export const DeliveryFailureScreen = () => {
           <TextInput
             style={styles.textArea}
             placeholder="Mô tả cụ thể tình huống: gọi 3 cuộc lúc 10h15 không nghe máy, cửa khóa ngoài..."
+            placeholderTextColor="#94A3B8"
             multiline
             numberOfLines={4}
             value={notes}
@@ -493,17 +496,18 @@ export const DeliveryFailureScreen = () => {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Footer */}
+      {/* Sticky Bottom Action Bar */}
       <View style={styles.footer}>
         <TouchableOpacity
           testID="submit-failure-btn"
           style={[
             selectedOption?.action === 'RESCHEDULED'
               ? COMMON_STYLES.primaryButton
-              : COMMON_STYLES.dangerButton,
+              : COMMON_STYLES.brandButton,
+            styles.submitFailureBtn,
             (!selectedOption ||
               (selectedOption.action === 'RESCHEDULED' && !rescheduledDate) ||
-              isSubmitting) && { opacity: 0.5 },
+              isSubmitting) && { opacity: 0.45 },
           ]}
           onPress={handleConfirmSubmit}
           disabled={
@@ -519,13 +523,7 @@ export const DeliveryFailureScreen = () => {
               <Text style={TYPOGRAPHY.buttonText}>ĐANG GỬI BÁO CÁO...</Text>
             </View>
           ) : (
-            <Text
-              style={
-                selectedOption?.action === 'RESCHEDULED'
-                  ? TYPOGRAPHY.buttonText
-                  : COMMON_STYLES.dangerButtonText
-              }
-            >
+            <Text style={TYPOGRAPHY.buttonText}>
               {selectedOption?.action === 'RESCHEDULED'
                 ? 'XÁC NHẬN HẸN GIAO LẠI'
                 : 'BÁO CÁO GIAO THẤT BẠI'}
@@ -547,12 +545,21 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   backButton: {
-    marginRight: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   headerSubtitle: {
     fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   dropdownButton: {
     flexDirection: 'row',
@@ -560,96 +567,110 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SIZES.padding_md,
-    borderRadius: SIZES.radius_sm,
+    borderColor: '#CBD5E1',
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 8,
   },
   dropdownMenu: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
+    borderRadius: 8,
     marginTop: 4,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
+    overflow: 'hidden',
+    elevation: 2,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
     shadowRadius: 6,
   },
   dropdownItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 14,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: '#F1F5F9',
   },
   dropdownItemSelected: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#F8FAFC',
   },
   rescheduleBadge: {
-    backgroundColor: '#DBEAFE',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   rescheduleBadgeText: {
-    color: '#1D4ED8',
+    color: '#2563EB',
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   rescheduleCard: {
-    marginTop: 16,
-    backgroundColor: '#F8FAFC',
+    marginTop: 14,
+    marginBottom: 0,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#E2E8F0',
   },
   presetsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginTop: 6,
+    marginTop: 4,
   },
   presetChip: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 16,
-    backgroundColor: '#FFF',
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
   },
   presetChipActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
   },
   presetChipText: {
     fontSize: 12,
+    fontWeight: '600',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   presetChipTextActive: {
     color: '#FFF',
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   selectedDateNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 12,
-    padding: 8,
+    padding: 10,
     backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     borderRadius: 8,
   },
   selectedDateText: {
-    color: '#065F46',
+    color: '#059669',
     fontSize: 13,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   cameraBox: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: SIZES.radius_md,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderStyle: 'dashed',
+    borderColor: '#CBD5E1',
     padding: 16,
     alignItems: 'center',
     gap: 10,
@@ -657,31 +678,45 @@ const styles = StyleSheet.create({
   cameraBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    paddingVertical: 6,
+    minHeight: 48,
+    width: '100%',
+    backgroundColor: '#0F172A',
+    borderRadius: 8,
+    paddingHorizontal: 14,
   },
   cameraBtnText: {
     fontSize: 14,
-    color: COLORS.primary,
-    fontWeight: '600',
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
   gallerySmallBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
+    minHeight: 44,
+    width: '100%',
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     paddingHorizontal: 12,
-    paddingVertical: 4,
   },
   gallerySmallText: {
-    fontSize: 12,
+    fontSize: 13,
+    fontWeight: '600',
     color: COLORS.textSecondary,
   },
   previewContainer: {
-    height: 180,
-    borderRadius: SIZES.radius_md,
+    height: 190,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: '#111827',
+    backgroundColor: '#0F172A',
   },
   previewImage: {
     width: '100%',
@@ -695,30 +730,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     padding: 10,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
   },
   retakeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    minHeight: 40,
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 14,
+    borderRadius: 8,
     gap: 6,
   },
   retakeText: {
     color: '#FFF',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   textArea: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
     padding: 12,
     fontSize: 14,
-    minHeight: 80,
+    minHeight: 88,
     backgroundColor: COLORS.surface,
+    color: COLORS.textPrimary,
   },
   footer: {
     position: 'absolute',
@@ -729,6 +767,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingBottom: 24,
+    paddingBottom: Platform.OS === 'ios' ? 26 : 16,
+  },
+  submitFailureBtn: {
+    minHeight: 52,
+    borderRadius: 8,
   },
 });

@@ -242,7 +242,6 @@ export const LiveNavigationScreen = () => {
             setCurrentLocation(updated);
 
             // Emit live GPS coordinates to backend and dispatchers
-            console.log('📱 Mobile Emitting:', { lat: latitude, lng: longitude });
             emitLocation({
               latitude,
               longitude,
@@ -504,7 +503,7 @@ export const LiveNavigationScreen = () => {
           accessibilityRole="button"
           accessibilityLabel="Quay lại"
         >
-          <ArrowLeft color="#1F2937" size={22} />
+          <ArrowLeft color="#0F172A" size={20} />
         </TouchableOpacity>
 
         {/* Right Action Group: 3D/2D Toggle + Recenter */}
@@ -520,7 +519,7 @@ export const LiveNavigationScreen = () => {
             accessibilityRole="button"
             accessibilityLabel={is3DMode ? 'Chuyển sang Chế độ 2D' : 'Chuyển sang Chế độ 3D'}
           >
-            <Layers color={is3DMode ? '#FFFFFF' : '#1F2937'} size={16} style={{ marginRight: 6 }} />
+            <Layers color={is3DMode ? '#FFFFFF' : '#0F172A'} size={16} style={{ marginRight: 6 }} />
             <Text
               style={[
                 styles.modeToggleText,
@@ -539,13 +538,13 @@ export const LiveNavigationScreen = () => {
             accessibilityRole="button"
             accessibilityLabel="Căn giữa bản đồ"
           >
-            <Locate color={followsUser ? '#2563EB' : '#4B5563'} size={22} />
+            <Locate color={followsUser ? '#2563EB' : '#475569'} size={20} />
           </TouchableOpacity>
         </View>
       </View>
 
       {/* FLOATING BOTTOM CARD (ENTERPRISE MASTER-DETAIL / GRAB STYLE) */}
-      <View style={[styles.floatingCard, { bottom: insets.bottom + 16 }]}>
+      <View style={[styles.floatingCard, { bottom: insets.bottom + 14 }]}>
         {/* Header: Live Badge + ETA */}
         <View style={styles.cardHeader}>
           <View style={[styles.badgeLive, is3DMode && styles.badgeLive3D]}>
@@ -559,7 +558,7 @@ export const LiveNavigationScreen = () => {
             <ActivityIndicator size="small" color="#2563EB" />
           ) : distanceKm && durationMin ? (
             <View style={styles.etaContainer}>
-              <Clock color="#2563EB" size={14} style={{ marginRight: 4 }} />
+              <Clock color="#2563EB" size={13} style={{ marginRight: 4 }} />
               <Text style={styles.etaText}>
                 {durationMin} phút ({distanceKm} km)
               </Text>
@@ -570,7 +569,7 @@ export const LiveNavigationScreen = () => {
         {/* Customer Information & Order Code */}
         <View style={styles.customerRow}>
           <View style={styles.iconCircle}>
-            <User color="#4F46E5" size={18} />
+            <User color="#0F172A" size={17} />
           </View>
           <View style={styles.textColumn}>
             <View style={styles.nameAndCodeRow}>
@@ -601,8 +600,8 @@ export const LiveNavigationScreen = () => {
 
         {/* Address Information */}
         <View style={styles.addressRow}>
-          <View style={[styles.iconCircle, { backgroundColor: '#FEE2E2' }]}>
-            <MapPin color="#EF4444" size={18} />
+          <View style={[styles.iconCircle, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+            <MapPin color="#D92D20" size={17} />
           </View>
           <View style={styles.textColumn}>
             <Text style={styles.addressText} numberOfLines={2}>
@@ -624,7 +623,7 @@ export const LiveNavigationScreen = () => {
             <ActivityIndicator color="#FFFFFF" size="small" />
           ) : (
             <>
-              <CheckCircle2 color="#FFFFFF" size={20} style={{ marginRight: 8 }} />
+              <CheckCircle2 color="#FFFFFF" size={18} style={{ marginRight: 8 }} />
               <Text style={styles.arrivedButtonText}>ĐÃ ĐẾN NƠI</Text>
             </>
           )}
@@ -637,7 +636,7 @@ export const LiveNavigationScreen = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F8FAFC',
   },
   map: {
     ...StyleSheet.absoluteFill,
@@ -656,51 +655,55 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   floatingRoundButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 8,
     backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.15,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
         shadowRadius: 4,
       },
       android: {
-        elevation: 5,
+        elevation: 2,
       },
     }),
   },
   modeTogglePill: {
-    height: 44,
+    minHeight: 48,
     paddingHorizontal: 14,
-    borderRadius: 22,
+    borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+    marginRight: 8,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.15,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 1 },
+        shadowOpacity: 0.08,
         shadowRadius: 4,
       },
       android: {
-        elevation: 5,
+        elevation: 2,
       },
     }),
   },
   modeToggle3D: {
-    backgroundColor: '#2563EB',
+    backgroundColor: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#0F172A',
   },
   modeToggle2D: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E5E7EB',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   modeToggleText: {
     fontSize: 13,
@@ -710,24 +713,26 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   modeToggleText2D: {
-    color: '#1F2937',
+    color: '#0F172A',
   },
   floatingCard: {
     position: 'absolute',
     left: 16,
     right: 16,
     backgroundColor: '#FFFFFF',
-    borderRadius: SIZES.radius_lg || 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     padding: SIZES.padding_md || 16,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.18,
-        shadowRadius: 8,
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 6,
       },
       android: {
-        elevation: 8,
+        elevation: 3,
       },
     }),
     zIndex: 10,
@@ -742,18 +747,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 6,
   },
   badgeLive3D: {
     backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   pulsingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#10B981',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#059669',
     marginRight: 6,
   },
   pulsingDot3D: {
@@ -763,7 +771,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#059669',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   badgeLiveText3D: {
     color: '#2563EB',
@@ -772,14 +780,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 6,
   },
   etaText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#2563EB',
+    fontVariant: ['tabular-nums'],
   },
   customerRow: {
     flexDirection: 'row',
@@ -789,8 +800,10 @@ const styles = StyleSheet.create({
   iconCircle: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: '#EEF2FF',
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -806,30 +819,35 @@ const styles = StyleSheet.create({
   customerName: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#0F172A',
     marginRight: 8,
   },
   orderCodeBadge: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
   },
   orderCodeText: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#4B5563',
+    fontWeight: '700',
+    color: '#475569',
+    fontVariant: ['tabular-nums'],
   },
   customerSubtitle: {
     fontSize: 12,
-    color: '#6B7280',
+    color: '#64748B',
     marginTop: 1,
   },
   callButtonCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: 8,
     backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 8,
@@ -837,36 +855,25 @@ const styles = StyleSheet.create({
   addressRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   addressText: {
     fontSize: 13,
-    color: '#374151',
+    color: '#475569',
     lineHeight: 18,
   },
   arrivedButton: {
-    backgroundColor: '#10B981',
-    height: 52,
-    borderRadius: 14,
+    backgroundColor: '#059669',
+    minHeight: 52,
+    borderRadius: 8,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#10B981',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 4,
-      },
-    }),
   },
   arrivedButtonText: {
     color: '#FFFFFF',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
   },
 });

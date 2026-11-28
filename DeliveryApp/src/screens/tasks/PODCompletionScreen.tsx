@@ -297,7 +297,7 @@ export const PODCompletionScreen = () => {
           style={styles.backButton}
           disabled={isSubmitting}
         >
-          <ArrowLeft color={COLORS.textPrimary} size={24} />
+          <ArrowLeft color={COLORS.textPrimary} size={20} />
         </TouchableOpacity>
         <View style={styles.headerTextWrapper}>
           <Text style={TYPOGRAPHY.header}>Bằng chứng giao hàng (POD)</Text>
@@ -309,7 +309,7 @@ export const PODCompletionScreen = () => {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 110 }}>
+        <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 120 }}>
           {/* ─── Vùng Chụp / Xem trước ảnh Kiện hàng ─────────────────────── */}
           <Text style={[TYPOGRAPHY.title, { marginBottom: SIZES.padding_sm }]}>
             Ảnh chụp kiện hàng thực tế <Text style={{ color: COLORS.danger }}>*</Text>
@@ -325,7 +325,7 @@ export const PODCompletionScreen = () => {
                   disabled={isSubmitting}
                   activeOpacity={0.8}
                 >
-                  <RotateCcw color="#FFF" size={16} />
+                  <RotateCcw color="#FFF" size={15} />
                   <Text style={styles.retakeText}>Chụp lại</Text>
                 </TouchableOpacity>
 
@@ -335,7 +335,7 @@ export const PODCompletionScreen = () => {
                   disabled={isSubmitting}
                   activeOpacity={0.8}
                 >
-                  <ImageIcon color="#FFF" size={16} />
+                  <ImageIcon color="#FFF" size={15} />
                   <Text style={styles.retakeText}>Đổi ảnh khác</Text>
                 </TouchableOpacity>
               </View>
@@ -346,10 +346,10 @@ export const PODCompletionScreen = () => {
                 style={styles.cameraMainAction}
                 onPress={handleTakePhoto}
                 disabled={isSubmitting}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
                 <View style={styles.cameraIconCircle}>
-                  <Camera color="#FFF" size={32} />
+                  <Camera color="#FFF" size={26} />
                 </View>
                 <Text style={styles.cameraMainText}>Chụp ảnh kiện hàng</Text>
                 <Text style={styles.cameraSubText}>
@@ -367,9 +367,9 @@ export const PODCompletionScreen = () => {
                 style={styles.galleryAltBtn}
                 onPress={handlePickFromGallery}
                 disabled={isSubmitting}
-                activeOpacity={0.7}
+                activeOpacity={0.75}
               >
-                <ImageIcon color={COLORS.primary} size={18} />
+                <ImageIcon color={COLORS.primary} size={17} />
                 <Text style={styles.galleryAltText}>Chọn từ thư viện ảnh</Text>
               </TouchableOpacity>
             </View>
@@ -391,18 +391,19 @@ export const PODCompletionScreen = () => {
 
               <View style={styles.codSummary}>
                 <Text style={TYPOGRAPHY.bodySecondary}>Số tiền COD cần thu theo đơn:</Text>
-                <Text style={[TYPOGRAPHY.header, { color: COLORS.primary }]}>
+                <Text style={styles.expectedCodValue}>
                   {expectedCod.toLocaleString('vi-VN')} ₫
                 </Text>
               </View>
 
-              <Text style={[TYPOGRAPHY.body, { marginBottom: 6, marginTop: 14, fontWeight: '600' }]}>
+              <Text style={[TYPOGRAPHY.body, { marginBottom: 6, marginTop: 14, fontWeight: '600', fontSize: 14 }]}>
                 Số tiền thực tế đã thu:
               </Text>
               <TextInput
                 style={styles.input}
                 keyboardType="numeric"
                 placeholder="Nhập số tiền đã nhận (VNĐ)"
+                placeholderTextColor="#94A3B8"
                 value={collectedAmount}
                 onChangeText={setCollectedAmount}
                 editable={!isSubmitting}
@@ -413,19 +414,19 @@ export const PODCompletionScreen = () => {
                   {isMatchExpected ? (
                     <>
                       <CheckCircle2 color={COLORS.success} size={16} style={{ marginRight: 6 }} />
-                      <Text style={{ color: COLORS.success, fontSize: 13, fontWeight: '500' }}>
+                      <Text style={{ color: COLORS.success, fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
                         Số tiền khớp với COD yêu cầu ({expectedCod.toLocaleString('vi-VN')} ₫)
                       </Text>
                     </>
                   ) : currentNumericCod < expectedCod ? (
                     <>
                       <AlertTriangle color="#D97706" size={16} style={{ marginRight: 6 }} />
-                      <Text style={{ color: '#D97706', fontSize: 13, fontWeight: '500' }}>
+                      <Text style={{ color: '#D97706', fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
                         Đang thu thiếu: {(expectedCod - currentNumericCod).toLocaleString('vi-VN')} ₫
                       </Text>
                     </>
                   ) : (
-                    <Text style={{ color: COLORS.danger, fontSize: 13, fontWeight: '500' }}>
+                    <Text style={{ color: COLORS.danger, fontSize: 13, fontWeight: '600' }}>
                       Số tiền vượt quá COD đơn hàng!
                     </Text>
                   )}
@@ -436,7 +437,7 @@ export const PODCompletionScreen = () => {
             <View style={[COMMON_STYLES.card, styles.noCodCard, { marginTop: SIZES.padding_md }]}>
               <Banknote color={COLORS.success} size={22} />
               <View style={{ marginLeft: 10, flex: 1 }}>
-                <Text style={[TYPOGRAPHY.body, { fontWeight: 'bold', color: COLORS.success }]}>
+                <Text style={[TYPOGRAPHY.body, { fontWeight: '700', color: COLORS.success }]}>
                   Đơn không thu COD
                 </Text>
                 <Text style={TYPOGRAPHY.bodySecondary}>Khách hàng đã thanh toán trước toàn bộ.</Text>
@@ -445,11 +446,12 @@ export const PODCompletionScreen = () => {
           )}
 
           {/* ─── Ghi chú giao hàng ───────────────────────────────────────── */}
-          <View style={[COMMON_STYLES.card, { marginTop: SIZES.padding_md }]}>
+          <View style={[COMMON_STYLES.card, { marginTop: 0 }]}>
             <Text style={[TYPOGRAPHY.title, { marginBottom: 8 }]}>Ghi chú giao hàng (tùy chọn)</Text>
             <TextInput
               style={styles.textArea}
               placeholder="VD: Gửi lễ tân tầng 1, khách kiểm hàng nguyên vẹn..."
+              placeholderTextColor="#94A3B8"
               multiline
               numberOfLines={3}
               value={notes}
@@ -461,12 +463,13 @@ export const PODCompletionScreen = () => {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* ─── Footer Action Button ───────────────────────────────────────── */}
+      {/* ─── Sticky Bottom Action Bar ───────────────────────────────────── */}
       <View style={styles.footer}>
         <TouchableOpacity
           style={[
             COMMON_STYLES.primaryButton,
-            (!photoUri || isSubmitting) && { opacity: 0.5 },
+            styles.confirmPodBtn,
+            (!photoUri || isSubmitting) && { opacity: 0.45 },
           ]}
           onPress={handleConfirmSubmit}
           disabled={!photoUri || isSubmitting}
@@ -496,7 +499,15 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   backButton: {
-    marginRight: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   headerTextWrapper: {
     flex: 1,
@@ -505,38 +516,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   cameraBox: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: SIZES.radius_md,
-    borderWidth: 2,
-    borderColor: '#E5E7EB',
-    borderStyle: 'dashed',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     padding: 20,
     alignItems: 'center',
   },
   cameraMainAction: {
     alignItems: 'center',
     width: '100%',
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   cameraIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: COLORS.primary,
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    backgroundColor: '#0F172A',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 10,
-    elevation: 3,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
   },
   cameraMainText: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.textPrimary,
   },
   cameraSubText: {
@@ -548,13 +554,13 @@ const styles = StyleSheet.create({
   dividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    width: '80%',
+    width: '85%',
     marginVertical: 14,
   },
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E2E8F0',
   },
   dividerText: {
     marginHorizontal: 10,
@@ -564,25 +570,29 @@ const styles = StyleSheet.create({
   galleryAltBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 48,
+    width: '100%',
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: '#EFF6FF',
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#BFDBFE',
-    gap: 6,
+    borderColor: '#E2E8F0',
+    gap: 8,
   },
   galleryAltText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.primary,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
   },
   previewContainer: {
     height: 240,
-    borderRadius: SIZES.radius_md,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     overflow: 'hidden',
     position: 'relative',
-    backgroundColor: '#111827',
+    backgroundColor: '#0F172A',
   },
   previewImage: {
     width: '100%',
@@ -595,31 +605,35 @@ const styles = StyleSheet.create({
     right: 0,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    padding: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    padding: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
   },
   retakeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    minHeight: 40,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 8,
     gap: 6,
   },
   galleryChangeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    minHeight: 40,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    borderRadius: 8,
     gap: 6,
   },
   retakeText: {
     color: '#FFF',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   codHeaderRow: {
     flexDirection: 'row',
@@ -629,30 +643,43 @@ const styles = StyleSheet.create({
   quickFillBtn: {
     backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingVertical: 5,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: '#A7F3D0',
   },
   quickFillText: {
     color: '#059669',
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   codSummary: {
-    backgroundColor: COLORS.background,
-    padding: SIZES.padding_sm,
-    borderRadius: SIZES.radius_sm,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 12,
+    borderRadius: 8,
     marginTop: 10,
+  },
+  expectedCodValue: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#D92D20',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   input: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
-    padding: SIZES.padding_md,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '700',
     backgroundColor: COLORS.surface,
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   validationRow: {
     flexDirection: 'row',
@@ -662,18 +689,19 @@ const styles = StyleSheet.create({
   noCodCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#ECFDF5',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#A7F3D0',
   },
   textArea: {
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius_sm,
-    padding: 10,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    padding: 12,
     fontSize: 14,
-    minHeight: 70,
+    minHeight: 80,
     backgroundColor: COLORS.surface,
+    color: COLORS.textPrimary,
   },
   footer: {
     position: 'absolute',
@@ -684,6 +712,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingBottom: 24,
+    paddingBottom: Platform.OS === 'ios' ? 26 : 16,
+  },
+  confirmPodBtn: {
+    minHeight: 52,
+    borderRadius: 8,
+    backgroundColor: '#059669',
   },
 });

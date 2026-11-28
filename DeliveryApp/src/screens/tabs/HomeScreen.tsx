@@ -41,6 +41,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { RootStackParamList } from '../../navigation/RootNavigator';
 import { fetchDriverEarningsApi, ApiEarningsPeriod } from '../../lib/api';
+import { computePeriodEarnings } from '../../utils/earnings';
 
 // ─── Vehicle Type Formatter ──────────────────────────────────────────────────
 const formatVehicleType = (type?: string): string => {
@@ -61,13 +62,19 @@ type SummaryCardProps = {
   value: string;
   color: string;
   bgColor: string;
+  caption?: string;
 };
 
-const SummaryCard = ({ icon, label, value, color, bgColor }: SummaryCardProps) => (
-  <View style={[styles.summaryCard, { borderLeftColor: color }]}>
-    <View style={[styles.summaryIcon, { backgroundColor: bgColor }]}>{icon}</View>
-    <Text style={[styles.summaryValue, { color }]}>{value}</Text>
-    <Text style={styles.summaryLabel}>{label}</Text>
+const SummaryCard = ({ icon, label, value, color, bgColor, caption }: SummaryCardProps) => (
+  <View style={styles.summaryCard}>
+    <View style={styles.summaryTopRow}>
+      <Text style={styles.summaryLabel}>{label}</Text>
+      <View style={[styles.summaryIcon, { backgroundColor: bgColor }]}>{icon}</View>
+    </View>
+    <Text style={[styles.summaryValue, { color }]} numberOfLines={1} adjustsFontSizeToFit>
+      {value}
+    </Text>
+    {caption ? <Text style={styles.summaryCaption}>{caption}</Text> : null}
   </View>
 );
 
@@ -87,8 +94,8 @@ export const HomeScreen = () => {
     try {
       setIsLoadingEarnings(true);
       const res = await fetchDriverEarningsApi(token);
-      if (res && res.success && res.data?.day) {
-        setTodayEarnings(res.data.day);
+      if (res && res.success && res.data) {
+        setTodayEarnings(computePeriodEarnings(res.data, 'day'));
       }
     } catch (err) {
       console.warn('[HomeScreen] loadEarnings failed:', err);
@@ -140,16 +147,8 @@ export const HomeScreen = () => {
 
   // ─── Handle shift toggle ─────────────────────────────────────────────────
   const handleToggleShift = async () => {
-    if (isBusy) {
-      toast.warning(
-        'Không thể tắt ca',
-        'Bạn đang có đơn hàng đang xử lý. Hoàn tất giao hàng trước khi tắt ca.',
-      );
-      return;
-    }
-
-    if (isReady) {
-      // Khi đang mở ca và muốn tắt -> Mở modal Chốt ca & Đối soát COD
+    if (isShiftOpen || shift?.status === 'OPEN') {
+      // Cho phép mở modal Chốt ca & Đối soát COD cả khi đang ONLINE_READY hoặc BUSY/ON_DUTY
       navigation.navigate('EndShiftModal');
       return;
     }
@@ -222,7 +221,7 @@ export const HomeScreen = () => {
         {/* ── Header: Greeting ───────────────────────────────────────────── */}
         <View style={styles.header}>
           <View style={{ flex: 1, paddingRight: 12 }}>
-            <Text style={styles.greeting}>Xin chào 👋</Text>
+            <Text style={styles.greeting}>CA LÀM VIỆC TÀI XẾ</Text>
             <Text style={styles.driverName}>{user?.fullName ?? 'Tài xế'}</Text>
             {driverProfile && (
               <View style={styles.vehicleInfo}>
@@ -260,7 +259,7 @@ export const HomeScreen = () => {
               onPress={handleLogout}
               activeOpacity={0.7}
             >
-              <LogOut color={COLORS.danger} size={18} />
+              <LogOut color={COLORS.danger} size={17} />
             </TouchableOpacity>
           </View>
         </View>
@@ -278,10 +277,17 @@ export const HomeScreen = () => {
         >
           <View style={styles.shiftCardContent}>
             <View style={styles.shiftInfo}>
-              <Power
-                color={isBusy ? '#3B82F6' : isReady ? '#10B981' : COLORS.textSecondary}
-                size={28}
-              />
+              <View
+                style={[
+                  styles.powerIconBox,
+                  isBusy ? styles.powerBoxBusy : isReady ? styles.powerBoxOnline : styles.powerBoxOffline,
+                ]}
+              >
+                <Power
+                  color={isBusy ? '#2563EB' : isReady ? '#059669' : '#64748B'}
+                  size={22}
+                />
+              </View>
               <View style={styles.shiftTextContainer}>
                 <Text
                   style={[
@@ -296,7 +302,7 @@ export const HomeScreen = () => {
                     ? 'Đang thực hiện tuyến giao hàng'
                     : isReady
                     ? 'Sẵn sàng nhận đơn giao hàng'
-                    : 'Gạt để bắt đầu ca làm việc'}
+                    : 'Gạt công tắc để bắt đầu ca làm việc'}
                 </Text>
               </View>
             </View>
@@ -318,84 +324,84 @@ export const HomeScreen = () => {
             </TouchableOpacity>
           </View>
 
-          {isShiftOpen && (
+          {(isShiftOpen || shift?.status === 'OPEN') && (
             <TouchableOpacity
               style={styles.endShiftActionBtn}
               onPress={() => {
-                if (isBusy) {
-                  toast.warning(
-                    'Chưa thể chốt ca',
-                    'Bạn đang có đơn hàng trong tuyến. Vui lòng hoàn tất trước khi chốt ca.',
-                  );
-                } else {
-                  navigation.navigate('EndShiftModal');
-                }
+                navigation.navigate('EndShiftModal');
               }}
               activeOpacity={0.8}
             >
-              <Banknote color="#B45309" size={16} style={{ marginRight: 6 }} />
+              <Banknote color="#D97706" size={16} style={{ marginRight: 8 }} />
               <Text style={styles.endShiftActionText}>Chốt ca & Đối soát COD Cuối ca</Text>
+              <ChevronRight color="#D97706" size={16} style={{ marginLeft: 4 }} />
             </TouchableOpacity>
           )}
         </View>
 
-        {/* ── Summary Cards ──────────────────────────────────────────────── */}
+        {/* ── 2-Column Bordered KPI Stat Grid ────────────────────────────── */}
         <Text style={styles.sectionTitle}>Tổng quan hôm nay</Text>
         <View style={styles.summaryRow}>
           <SummaryCard
-            icon={<Package color="#F59E0B" size={20} />}
+            icon={<Package color="#D97706" size={18} />}
             label="Đơn gán"
             value={`${stats.assigned}`}
-            color="#F59E0B"
+            color="#0F172A"
             bgColor="#FFFBEB"
+            caption="Tổng điểm trong ca"
           />
           <SummaryCard
-            icon={<CheckCircle2 color="#10B981" size={20} />}
+            icon={<CheckCircle2 color="#059669" size={18} />}
             label="Đã giao"
             value={`${stats.delivered}`}
-            color="#10B981"
-            bgColor="#D1FAE5"
-          />
-          <SummaryCard
-            icon={<Banknote color="#6366F1" size={20} />}
-            label="COD giữ"
-            value={formatCod(stats.codHeld)}
-            color="#6366F1"
-            bgColor="#EEF2FF"
+            color="#059669"
+            bgColor="#ECFDF5"
+            caption="Hoàn tất minh chứng"
           />
         </View>
 
-        {/* ── Earnings Shortcut Banner (Sau chiết khấu 15%) ─────────────────── */}
-        <TouchableOpacity
-          style={styles.earningsBanner}
-          activeOpacity={0.8}
-          onPress={() => (navigation as any).navigate('Account', { openEarningsModal: true })}
-        >
-          <View style={styles.earningsBannerLeft}>
-            <View style={styles.earningsIconBox}>
-              <TrendingUp color="#059669" size={20} />
-            </View>
-            <View style={{ flex: 1, marginLeft: 10 }}>
-              <View style={styles.earningsTitleRow}>
-                <Text style={styles.earningsBannerTitle}>Thu nhập thực nhận</Text>
-                <View style={styles.earningsCommissionBadge}>
-                  <Text style={styles.earningsCommissionText}>Đã trừ 15% CK</Text>
-                </View>
+        <View style={styles.summaryRowSecond}>
+          <SummaryCard
+            icon={<Banknote color="#2563EB" size={18} />}
+            label="COD đang giữ"
+            value={formatCod(stats.codHeld)}
+            color="#0F172A"
+            bgColor="#EFF6FF"
+            caption="Tiền mặt cần đối soát"
+          />
+
+          {/* 85% Net Earnings Wallet KPI Card */}
+          <TouchableOpacity
+            style={[styles.summaryCard, styles.earningsKpiCard]}
+            activeOpacity={0.8}
+            onPress={() => (navigation as any).navigate('Account', { openEarningsModal: true })}
+          >
+            <View style={styles.summaryTopRow}>
+              <Text style={styles.earningsBannerTitle}>Thực nhận</Text>
+              <View style={styles.earningsIconBox}>
+                <TrendingUp color="#059669" size={16} />
               </View>
-              <Text style={styles.earningsAmount}>
-                {isLoadingEarnings ? (
-                  <ActivityIndicator size="small" color="#059669" />
-                ) : (
-                  `₫${(todayEarnings?.netEarnings ?? 0).toLocaleString('vi-VN')}`
-                )}
-              </Text>
             </View>
-          </View>
-          <View style={styles.earningsBannerRight}>
-            <Text style={styles.earningsDetailLink}>Chi tiết</Text>
-            <ChevronRight color="#059669" size={16} />
-          </View>
-        </TouchableOpacity>
+            {isLoadingEarnings ? (
+              <View style={{ paddingVertical: 4, alignItems: 'flex-start' }}>
+                <ActivityIndicator size="small" color="#059669" />
+              </View>
+            ) : (
+              <Text style={styles.earningsAmount} numberOfLines={1} adjustsFontSizeToFit>
+                {`₫${(todayEarnings?.netEarnings ?? 0).toLocaleString('vi-VN')}`}
+              </Text>
+            )}
+            <View style={styles.earningsFooterRow}>
+              <View style={styles.earningsCommissionBadge}>
+                <Text style={styles.earningsCommissionText}>85% (-15% CK)</Text>
+              </View>
+              <View style={styles.earningsDetailWrap}>
+                <Text style={styles.earningsDetailLink}>Chi tiết</Text>
+                <ChevronRight color="#059669" size={13} />
+              </View>
+            </View>
+          </TouchableOpacity>
+        </View>
 
         {/* ── Route Summary ──────────────────────────────────────────────── */}
         <Text style={styles.sectionTitle}>Tuyến đường hôm nay</Text>
@@ -406,9 +412,56 @@ export const HomeScreen = () => {
           </View>
         ) : route ? (
           <View style={[COMMON_STYLES.card, styles.routeCard]}>
+            <View style={styles.routeTopBar}>
+              <Text style={styles.routeCardSubtitle}>Lộ trình tối ưu VRP</Text>
+              <View
+                style={[
+                  styles.routeStatusBadge,
+                  route.status === 'IN_PROGRESS'
+                    ? styles.badgeInProgress
+                    : route.status === 'COMPLETED'
+                    ? styles.badgeCompleted
+                    : styles.badgeAssigned,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.statusDot,
+                    {
+                      backgroundColor:
+                        route.status === 'IN_PROGRESS'
+                          ? '#2563EB'
+                          : route.status === 'COMPLETED'
+                          ? '#059669'
+                          : '#D97706',
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.routeStatusText,
+                    {
+                      color:
+                        route.status === 'IN_PROGRESS'
+                          ? '#2563EB'
+                          : route.status === 'COMPLETED'
+                          ? '#059669'
+                          : '#D97706',
+                    },
+                  ]}
+                >
+                  {route.status === 'IN_PROGRESS'
+                    ? 'Đang giao'
+                    : route.status === 'COMPLETED'
+                    ? 'Hoàn thành'
+                    : 'Đã phân công'}
+                </Text>
+              </View>
+            </View>
+
             <View style={styles.routeRow}>
               <View style={styles.routeStat}>
-                <Route color={COLORS.primary} size={20} />
+                <Route color={COLORS.textSecondary} size={18} />
                 <Text style={styles.routeValue}>
                   {Number(route.total_distance_km || 0).toFixed(1)} km
                 </Text>
@@ -416,7 +469,7 @@ export const HomeScreen = () => {
               </View>
               <View style={styles.routeDivider} />
               <View style={styles.routeStat}>
-                <Clock color={COLORS.primary} size={20} />
+                <Clock color={COLORS.textSecondary} size={18} />
                 <Text style={styles.routeValue}>
                   {formatTime(Number(route.total_estimated_time_min || 0))}
                 </Text>
@@ -424,33 +477,16 @@ export const HomeScreen = () => {
               </View>
               <View style={styles.routeDivider} />
               <View style={styles.routeStat}>
-                <Package color={COLORS.primary} size={20} />
+                <Package color={COLORS.textSecondary} size={18} />
                 <Text style={styles.routeValue}>{stops?.length ?? 0}</Text>
                 <Text style={styles.routeLabel}>Điểm giao</Text>
-              </View>
-            </View>
-
-            <View style={styles.routeStatus}>
-              <View
-                style={[
-                  styles.routeStatusBadge,
-                  route.status === 'IN_PROGRESS' ? styles.badgeInProgress :
-                  route.status === 'COMPLETED' ? styles.badgeCompleted :
-                  styles.badgeAssigned,
-                ]}
-              >
-                <Text style={styles.routeStatusText}>
-                  {route.status === 'IN_PROGRESS' ? '🚚 Đang giao' :
-                   route.status === 'COMPLETED' ? '✅ Hoàn thành' :
-                   '📋 Đã phân công'}
-                </Text>
               </View>
             </View>
           </View>
         ) : (
           <View style={[COMMON_STYLES.card, styles.emptyRoute]}>
-            <Route color={COLORS.inactive} size={32} />
-            <Text style={[TYPOGRAPHY.title, { marginTop: 12 }]}>Chưa có tuyến</Text>
+            <Route color={COLORS.inactive} size={28} />
+            <Text style={[TYPOGRAPHY.title, { marginTop: 10 }]}>Chưa có tuyến</Text>
             <Text style={[TYPOGRAPHY.bodySecondary, { textAlign: 'center', marginTop: 4 }]}>
               Bật ca và chờ bộ phận điều phối gán tuyến cho bạn
             </Text>
@@ -476,106 +512,119 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 20,
+    marginBottom: 16,
   },
   greeting: {
-    fontSize: 16,
-    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.6,
   },
   driverName: {
-    fontSize: 24,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '800',
     color: COLORS.textPrimary,
+    letterSpacing: -0.3,
     marginTop: 2,
   },
   vehicleInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 6,
-    gap: 4,
+    gap: 5,
   },
   vehicleText: {
     fontSize: 13,
     color: COLORS.textSecondary,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   headerRight: {
     alignItems: 'flex-end',
     gap: 8,
   },
   headerLogoutBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FFF1F2',
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#FECDD3',
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 2,
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   badgeOnline: {
-    backgroundColor: '#D1FAE5',
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
   },
   badgeBusy: {
-    backgroundColor: '#DBEAFE',
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   badgeOffline: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
   },
   statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     marginRight: 6,
   },
   dotOnline: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#059669',
   },
   dotBusy: {
     backgroundColor: '#2563EB',
   },
   dotOffline: {
-    backgroundColor: '#9CA3AF',
+    backgroundColor: '#94A3B8',
   },
   statusText: {
     fontSize: 12,
     fontWeight: '600',
   },
   textOnline: {
-    color: '#065F46',
+    color: '#059669',
   },
   textBusy: {
-    color: '#1D4ED8',
+    color: '#2563EB',
   },
   textOffline: {
-    color: '#6B7280',
+    color: '#475569',
   },
 
   // Shift Card
   shiftCard: {
-    borderRadius: SIZES.radius_lg,
-    padding: 20,
-    marginBottom: 24,
-    borderWidth: 2,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderLeftWidth: 3,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   shiftCardOnline: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#10B981',
+    borderLeftColor: '#059669',
   },
   shiftCardBusy: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#3B82F6',
+    borderLeftColor: '#2563EB',
   },
   shiftCardOffline: {
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.border,
+    borderLeftColor: '#94A3B8',
   },
   shiftCardContent: {
     flexDirection: 'row',
@@ -586,24 +635,46 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    paddingRight: 12,
+  },
+  powerIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  powerBoxOnline: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  powerBoxBusy: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  powerBoxOffline: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
   },
   shiftTextContainer: {
-    marginLeft: 14,
+    marginLeft: 12,
     flex: 1,
   },
   shiftTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 15,
+    fontWeight: '800',
     color: COLORS.textPrimary,
+    letterSpacing: 0.2,
   },
   shiftTitleOnline: {
-    color: '#065F46',
+    color: '#059669',
   },
   shiftTitleBusy: {
-    color: '#1D4ED8',
+    color: '#2563EB',
   },
   shiftSubtitle: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,
   },
@@ -611,30 +682,26 @@ const styles = StyleSheet.create({
   // Custom Toggle Button
   toggleButton: {
     width: 60,
-    height: 32,
-    borderRadius: 16,
+    height: 34,
+    borderRadius: 17,
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
   toggleOn: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#059669',
   },
   toggleBusy: {
-    backgroundColor: '#3B82F6',
+    backgroundColor: '#2563EB',
   },
   toggleOff: {
-    backgroundColor: '#D1D5DB',
+    backgroundColor: '#CBD5E1',
   },
   toggleKnob: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 3,
+    elevation: 1,
   },
   knobOn: {
     alignSelf: 'flex-end',
@@ -647,83 +714,172 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: SIZES.radius_md,
-    backgroundColor: '#FEF3C7',
+    minHeight: 48,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: '#FDE68A',
   },
   endShiftActionText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#92400E',
+    color: '#B45309',
   },
 
   // Section Title
   sectionTitle: {
-    fontSize: 18,
+    fontSize: 15,
     fontWeight: '700',
     color: COLORS.textPrimary,
-    marginBottom: 12,
+    marginBottom: 10,
+    letterSpacing: -0.2,
   },
 
-  // Summary Cards
+  // 2-Column Bordered KPI Grid
   summaryRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 24,
+    marginBottom: 10,
+  },
+  summaryRowSecond: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 20,
   },
   summaryCard: {
     flex: 1,
     backgroundColor: COLORS.surface,
-    borderRadius: SIZES.radius_md,
+    borderRadius: 10,
     padding: 14,
-    alignItems: 'center',
-    borderLeftWidth: 3,
-    shadowColor: '#000',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+    justifyContent: 'space-between',
   },
-  summaryIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
+  summaryTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
   },
+  summaryIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   summaryValue: {
     fontSize: 22,
-    fontWeight: 'bold',
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
   },
   summaryLabel: {
     fontSize: 12,
+    fontWeight: '600',
     color: COLORS.textSecondary,
-    marginTop: 2,
+  },
+  summaryCaption: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 4,
+  },
+
+  // Earnings KPI Card inside 2-column grid
+  earningsKpiCard: {
+    borderColor: '#A7F3D0',
+    backgroundColor: '#FFFFFF',
+  },
+  earningsIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: '#ECFDF5',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  earningsBannerTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#059669',
+  },
+  earningsAmount: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#059669',
+    letterSpacing: -0.3,
+    fontVariant: ['tabular-nums'],
+  },
+  earningsFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  earningsCommissionBadge: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  earningsCommissionText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#059669',
+    fontVariant: ['tabular-nums'],
+  },
+  earningsDetailWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  earningsDetailLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
   },
 
   // Route Card
   routeCard: {
+    padding: 14,
+  },
+  routeTopBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+    paddingBottom: 12,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  routeCardSubtitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
   },
   routeRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     width: '100%',
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   routeStat: {
     alignItems: 'center',
     flex: 1,
   },
   routeValue: {
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 17,
+    fontWeight: '800',
     color: COLORS.textPrimary,
     marginTop: 6,
+    fontVariant: ['tabular-nums'],
   },
   routeLabel: {
     fontSize: 11,
@@ -735,113 +891,34 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
     marginVertical: 4,
   },
-  routeStatus: {
-    marginTop: 12,
-    alignItems: 'center',
-  },
   routeStatusBadge: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   badgeInProgress: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   badgeCompleted: {
-    backgroundColor: '#D1FAE5',
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
   },
   badgeAssigned: {
-    backgroundColor: '#DBEAFE',
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
   },
   routeStatusText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
-    color: COLORS.textPrimary,
   },
 
   // Empty Route
   emptyRoute: {
     alignItems: 'center',
-    paddingVertical: 32,
-  },
-
-  // ── Earnings Shortcut Banner ──
-  earningsBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#ECFDF5',
-    borderRadius: SIZES.radius_md,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginTop: 10,
-    marginBottom: 6,
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  earningsBannerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  earningsIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: '#D1FAE5',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  earningsTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 2,
-  },
-  earningsBannerTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#065F46',
-    marginRight: 6,
-  },
-  earningsCommissionBadge: {
-    backgroundColor: '#DEF7EC',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: '#6EE7B7',
-  },
-  earningsCommissionText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#047857',
-  },
-  earningsAmount: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#047857',
-    letterSpacing: 0.2,
-  },
-  earningsBannerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  earningsDetailLink: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#059669',
-    marginRight: 2,
+    paddingVertical: 28,
   },
 });
