@@ -20,6 +20,7 @@ import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { RootStackParamList } from '../../navigation/RootNavigator';
+import { stopTracking } from '../../services/LocationService';
 import {
   closeShiftApi,
   fetchShiftSummaryApi,
@@ -117,6 +118,13 @@ export const EndShiftModal = () => {
     setIsSubmitting(true);
     try {
       const result = await closeShiftApi(targetShiftId, numericSubmitted, notes, token);
+
+      // Dừng theo dõi GPS ngay khi ca làm việc đã đóng thành công
+      try {
+        await stopTracking();
+      } catch {
+        // Non-blocking GPS teardown
+      }
 
       // Cập nhật trạng thái tài xế sang OFFLINE
       setDriver((prev) => ({
