@@ -20,6 +20,7 @@ import { CompositeNavigationProp, useNavigation, useRoute, RouteProp, useFocusEf
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import MapView, { Marker, PROVIDER_DEFAULT } from 'react-native-maps';
+import * as Location from 'expo-location';
 import { OSMMapView } from '../../components/OSMMapView';
 import { Platform } from 'react-native';
 import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
@@ -79,6 +80,10 @@ export const StopDetailScreen = () => {
             const confirmedAt =
               apiStop.confirmedAt || apiStop.order?.confirmedAt || pod?.confirmedAt || null;
 
+            const rawApiOrder = apiStop.order as any;
+            const parsedApiLat = Number(rawApiOrder?.latitude ?? rawApiOrder?.lat);
+            const parsedApiLng = Number(rawApiOrder?.longitude ?? rawApiOrder?.lng);
+
             setDetailData({
               id: apiStop.id,
               route_id: apiStop.routeId,
@@ -105,16 +110,18 @@ export const StopDetailScreen = () => {
                 receiver_name: apiStop.order?.receiverName || 'Khách hàng',
                 receiver_phone: apiStop.order?.receiverPhone || '',
                 delivery_address: apiStop.order?.deliveryAddress || '',
-                lat: Number(apiStop.order?.lat) || 10.8222,
-                lng: Number(apiStop.order?.lng) || 106.6875,
+                lat: Number.isFinite(parsedApiLat) && parsedApiLat !== 0 ? parsedApiLat : 0,
+                lng: Number.isFinite(parsedApiLng) && parsedApiLng !== 0 ? parsedApiLng : 0,
                 cod_amount: Number(apiStop.order?.codAmount) || 0,
-                status: (apiStop.order?.status === 'DELIVERED'
+                weight_kg: Number(rawApiOrder?.weightKg) || undefined,
+                volume_m3: Number(rawApiOrder?.volumeM3) || undefined,
+                status: (apiStop.status === 'PENDING' && !rescheduledDate
+                  ? 'IN_TRANSIT'
+                  : apiStop.order?.status === 'DELIVERED'
                   ? 'DELIVERED'
                   : apiStop.order?.status === 'FAILED'
                   ? 'FAILED'
-                  : apiStop.order?.status === 'RESCHEDULED'
-                  ? 'RESCHEDULED'
-                  : rescheduledDate
+                  : apiStop.order?.status === 'RESCHEDULED' || rescheduledDate
                   ? 'RESCHEDULED'
                   : 'PENDING') as Stop['order']['status'],
                 rescheduled_date: rescheduledDate,
@@ -133,7 +140,18 @@ export const StopDetailScreen = () => {
   );
 
   const contextStop = stops.find((s) => s.id === stopId);
-  const stop = detailData || contextStop;
+  const stop = detailData
+    ? {
+        ...detailData,
+        order: {
+          ...detailData.order,
+          lat: detailData.order.lat || contextStop?.order?.lat || 0,
+          lng: detailData.order.lng || contextStop?.order?.lng || 0,
+          weight_kg: detailData.order.weight_kg ?? contextStop?.order?.weight_kg,
+          volume_m3: detailData.order.volume_m3 ?? contextStop?.order?.volume_m3,
+        },
+      }
+    : contextStop;
 
   if (!stop) {
     return (
@@ -148,14 +166,27 @@ export const StopDetailScreen = () => {
 
   const isNavDisabled = isNavigationDisabled(stop, currentTime);
   const isArrived = stop.status === 'ARRIVED';
-  const isCompleted = stop.status === 'COMPLETED' || stop.order?.status === 'DELIVERED';
+  const rawRescheduleCandidate =
+    stop.rescheduled_date || stop.order?.rescheduled_date || stop.pod?.rescheduled_date;
+  const isCompleted = stop.status === 'COMPLETED';
   const isRescheduled =
     !isArrived &&
-    (stop.order?.status === 'RESCHEDULED' ||
-      !!stop.rescheduled_date ||
-      !!stop.order?.rescheduled_date ||
+    !isCompleted &&
+    (Boolean(rawRescheduleCandidate) ||
       (stop.status === 'SKIPPED' && !!(stop.failure_reason || stop.order?.failure_reason)));
-  const isFailed = !isArrived && (stop.status === 'FAILED' || stop.order?.status === 'FAILED') && !isRescheduled;
+  const isFailed = !isArrived && stop.status === 'FAILED' && !isRescheduled;
+
+  const parsedStopLat = Number(stop.order.lat);
+  const parsedStopLng = Number(stop.order.lng);
+  const hasValidCoords =
+    Number.isFinite(parsedStopLat) &&
+    Number.isFinite(parsedStopLng) &&
+    parsedStopLat !== 0 &&
+    parsedStopLng !== 0 &&
+    Math.abs(parsedStopLat) <= 90 &&
+    Math.abs(parsedStopLng) <= 180;
+  const mapDisplayLat = hasValidCoords ? parsedStopLat : 10.822205;
+  const mapDisplayLng = hasValidCoords ? parsedStopLng : 106.687498;
 
   // Khi đơn Hẹn giao lại đã đến hoặc qua giờ hẹn (!isNavDisabled), mở khóa tác nghiệp (không còn terminal)
   const isRescheduledLocked = isRescheduled && isNavDisabled;
@@ -218,8 +249,97 @@ export const StopDetailScreen = () => {
     });
   };
 
-  const handleMarkArrived = () => {
+  const submitMarkArrived = async () => {
+    if (!token) {
+      Alert.alert('Lỗi xác thực', 'Phiên đăng nhập không tồn tại. Vui lòng đăng nhập lại.');
+      return;
+    }
+
+    setIsArriving(true);
+    try {
+      const res = await markStopArrivedApi(stop.id, token);
+      if (res.success) {
+        markStopArrived(stop.id);
+        setDetailData((prev) =>
+          prev ? { ...prev, status: 'ARRIVED', arrived_at: new Date().toISOString() } : null
+        );
+        await refreshRoute();
+      }
+    } catch (err: unknown) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          Alert.alert('Phiên làm việc hết hạn', 'Vui lòng đăng nhập lại để tiếp tục.', [
+            { text: 'Đồng ý', onPress: () => logout() },
+          ]);
+          return;
+        }
+        if (err.status === 409) {
+          Alert.alert('Thông báo', 'Điểm dừng này đã được xử lý trước đó.', [
+            { text: 'Làm mới', onPress: () => refreshRoute() },
+          ]);
+          return;
+        }
+        Alert.alert('Không thể cập nhật', err.message);
+      } else {
+        Alert.alert('Lỗi kết nối', 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.');
+      }
+    } finally {
+      setIsArriving(false);
+    }
+  };
+
+  const getHaversineMeters = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371000;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  };
+
+  const handleMarkArrived = async () => {
     if (isArriving) return;
+
+    let distanceMeters: number | null = null;
+    if (hasValidCoords) {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm.status === 'granted') {
+          const pos =
+            (await Location.getLastKnownPositionAsync()) ||
+            (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+          if (pos?.coords) {
+            distanceMeters = getHaversineMeters(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              parsedStopLat,
+              parsedStopLng,
+            );
+          }
+        }
+      } catch {
+        // Bỏ qua lỗi GPS tạm thời để không chặn thao tác của tài xế
+      }
+    }
+
+    if (distanceMeters !== null && distanceMeters > 100) {
+      Alert.alert(
+        'Cảnh báo khoảng cách (> 100m)',
+        `Vị trí hiện tại cách điểm giao ${Math.round(distanceMeters).toLocaleString('vi-VN')}m, bạn có chắc đã đến nơi?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          {
+            text: 'Vẫn xác nhận đến nơi',
+            onPress: () => {
+              void submitMarkArrived();
+            },
+          },
+        ],
+      );
+      return;
+    }
 
     Alert.alert(
       'Xác nhận đến nơi',
@@ -228,59 +348,31 @@ export const StopDetailScreen = () => {
         { text: 'Hủy', style: 'cancel' },
         {
           text: 'Xác nhận',
-          onPress: async () => {
-            if (!token) {
-              Alert.alert('Lỗi xác thực', 'Phiên đăng nhập không tồn tại. Vui lòng đăng nhập lại.');
-              return;
-            }
-
-            setIsArriving(true);
-            try {
-              const res = await markStopArrivedApi(stop.id, token);
-              if (res.success) {
-                markStopArrived(stop.id);
-                setDetailData((prev) =>
-                  prev ? { ...prev, status: 'ARRIVED', arrived_at: new Date().toISOString() } : null
-                );
-                await refreshRoute();
-              }
-            } catch (err: unknown) {
-              if (err instanceof ApiError) {
-                if (err.status === 401) {
-                  Alert.alert('Phiên làm việc hết hạn', 'Vui lòng đăng nhập lại để tiếp tục.', [
-                    { text: 'Đồng ý', onPress: () => logout() },
-                  ]);
-                  return;
-                }
-                if (err.status === 409) {
-                  Alert.alert('Thông báo', 'Điểm dừng này đã được xử lý trước đó.', [
-                    { text: 'Làm mới', onPress: () => refreshRoute() },
-                  ]);
-                  return;
-                }
-                Alert.alert('Không thể cập nhật', err.message);
-              } else {
-                Alert.alert('Lỗi kết nối', 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.');
-              }
-            } finally {
-              setIsArriving(false);
-            }
+          onPress: () => {
+            void submitMarkArrived();
           },
         },
-      ]
+      ],
     );
   };
 
   /** Navigate to LiveNavigationScreen for In-App Live Navigation 3D */
   const handleDirections = () => {
-    if (!stop?.order?.lat || !stop?.order?.lng) {
+    if (!hasValidCoords) {
+      if (stop.order.delivery_address && stop.order.delivery_address.trim().length > 0) {
+        const encoded = encodeURIComponent(stop.order.delivery_address.trim());
+        Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encoded}`).catch(() => {
+          Alert.alert('Không có tọa độ GPS', 'Đơn hàng này chưa có tọa độ định vị để chỉ đường.');
+        });
+        return;
+      }
       Alert.alert('Không có tọa độ GPS', 'Đơn hàng này chưa có tọa độ định vị để chỉ đường.');
       return;
     }
     navigation.navigate('LiveNavigationScreen', {
       destination: {
-        latitude: stop.order.lat,
-        longitude: stop.order.lng,
+        latitude: parsedStopLat,
+        longitude: parsedStopLng,
       },
       address: stop.order.delivery_address,
       customerName: stop.order.receiver_name,
@@ -290,31 +382,59 @@ export const StopDetailScreen = () => {
     });
   };
 
+  const stopAccentColor =
+    stop.status === 'ARRIVED'
+      ? '#2563EB'
+      : isCompleted
+      ? '#059669'
+      : isFailed
+      ? '#DC2626'
+      : isRescheduled
+      ? '#D97706'
+      : stop.order.cod_amount > 0
+      ? '#D92D20'
+      : '#0F172A';
+
   return (
     <SafeAreaView style={COMMON_STYLES.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <ArrowLeft color={COLORS.textPrimary} size={24} />
+          <ArrowLeft color={COLORS.textPrimary} size={20} />
         </TouchableOpacity>
         <View style={styles.headerTitleContainer}>
-          <Text style={TYPOGRAPHY.header}>{stop.order.code}</Text>
+          <Text style={[TYPOGRAPHY.header, { fontVariant: ['tabular-nums'] }]}>{stop.order.code}</Text>
           <View
             style={[
               styles.badge,
-              stop.status === 'ARRIVED' && { backgroundColor: '#E0F2FE', borderWidth: 1, borderColor: '#7DD3FC' },
-              stop.status === 'COMPLETED' && { backgroundColor: '#DCFCE7', borderWidth: 1, borderColor: '#86EFAC' },
-              isFailed && { backgroundColor: '#FEE2E2', borderWidth: 1, borderColor: '#FCA5A5' },
-              isRescheduled && { backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FCD34D' },
+              stop.status === 'ARRIVED' && { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
+              stop.status === 'COMPLETED' && { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+              isFailed && { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+              isRescheduled && { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
             ]}
           >
+            <View
+              style={[
+                styles.badgeDot,
+                {
+                  backgroundColor:
+                    stop.status === 'ARRIVED'
+                      ? '#2563EB'
+                      : stop.status === 'COMPLETED'
+                      ? '#059669'
+                      : isFailed
+                      ? '#DC2626'
+                      : '#D97706',
+                },
+              ]}
+            />
             <Text
               style={[
                 styles.badgeText,
-                stop.status === 'ARRIVED' && { color: '#0369A1' },
-                stop.status === 'COMPLETED' && { color: '#15803D' },
-                isFailed && { color: '#B91C1C' },
-                isRescheduled && { color: '#B45309' },
+                stop.status === 'ARRIVED' && { color: '#2563EB' },
+                stop.status === 'COMPLETED' && { color: '#059669' },
+                isFailed && { color: '#DC2626' },
+                isRescheduled && { color: '#D97706' },
               ]}
             >
               {stop.status === 'ARRIVED'
@@ -324,7 +444,7 @@ export const StopDetailScreen = () => {
                 : isFailed
                 ? 'Giao thất bại'
                 : isRescheduled
-                ? '📅 Hẹn giao lại'
+                ? 'Hẹn giao lại'
                 : `Điểm ${stop.sequence_no}`}
             </Text>
           </View>
@@ -332,38 +452,38 @@ export const StopDetailScreen = () => {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 120 }}>
-        {/* Customer Card */}
-        <View style={COMMON_STYLES.card}>
+        {/* Customer Card with Sharp 3px Left Accent Strip */}
+        <View style={[COMMON_STYLES.card, styles.accentCard, { borderLeftColor: stopAccentColor }]}>
           <Text style={TYPOGRAPHY.title}>Thông tin khách hàng</Text>
           <View style={styles.customerInfoRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={[TYPOGRAPHY.body, { fontWeight: 'bold', marginTop: 8 }]}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.receiverNameText}>
                 {stop.order.receiver_name}
               </Text>
-              <Text style={TYPOGRAPHY.bodySecondary}>{stop.order.receiver_phone}</Text>
+              <Text style={styles.receiverPhoneText}>{stop.order.receiver_phone}</Text>
             </View>
             <View style={styles.contactActions}>
-              <TouchableOpacity style={[styles.actionCircle, { backgroundColor: '#16A34A', marginRight: 8 }]} onPress={handleCall}>
-                <Phone color="#FFF" size={18} />
+              <TouchableOpacity style={[styles.actionCircle, styles.callBtnBox]} onPress={handleCall}>
+                <Phone color="#059669" size={18} />
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.actionCircle, { backgroundColor: '#2563EB' }]} onPress={handleSMS}>
-                <MessageCircle color="#FFF" size={18} />
+              <TouchableOpacity style={[styles.actionCircle, styles.smsBtnBox]} onPress={handleSMS}>
+                <MessageCircle color="#2563EB" size={18} />
               </TouchableOpacity>
             </View>
           </View>
           
           <View style={styles.addressContainer}>
-            <MapPin color={COLORS.primary} size={20} style={{ marginRight: 8, marginTop: 2 }} />
-            <Text style={[TYPOGRAPHY.body, { flex: 1 }]}>{stop.order.delivery_address}</Text>
+            <MapPin color={COLORS.textSecondary} size={18} style={{ marginRight: 8, marginTop: 2 }} />
+            <Text style={styles.addressValueText}>{stop.order.delivery_address}</Text>
           </View>
 
           {/* Real Map / Fallback WebView */}
-          <View style={{ marginTop: 16, width: '100%', height: 260, borderRadius: 16, overflow: 'hidden' }}>
+          <View style={styles.mapFrame}>
             {Platform.OS === 'android' ? (
               <OSMMapView 
-                latitude={Number(stop.order.lat) || 10.8222} 
-                longitude={Number(stop.order.lng) || 106.6875} 
-                targetCoord={{ latitude: Number(stop.order.lat), longitude: Number(stop.order.lng) }}
+                latitude={mapDisplayLat} 
+                longitude={mapDisplayLng} 
+                targetCoord={{ latitude: mapDisplayLat, longitude: mapDisplayLng }}
                 style={{ flex: 1 }} 
               />
             ) : (
@@ -371,27 +491,36 @@ export const StopDetailScreen = () => {
                 style={{ flex: 1 }}
                 provider={PROVIDER_DEFAULT}
                 initialRegion={{
-                  latitude: stop.order.lat || 10.8222,
-                  longitude: stop.order.lng || 106.6875,
+                  latitude: mapDisplayLat,
+                  longitude: mapDisplayLng,
                   latitudeDelta: 0.015,
                   longitudeDelta: 0.015,
                 }}
               >
-                <Marker coordinate={{ latitude: stop.order.lat, longitude: stop.order.lng }} />
+                <Marker coordinate={{ latitude: mapDisplayLat, longitude: mapDisplayLng }} />
               </MapView>
+            )}
+
+            {!hasValidCoords && (
+              <View style={styles.missingCoordBanner}>
+                <AlertCircle color="#D97706" size={13} />
+                <Text style={styles.missingCoordText}>
+                  Chưa có tọa độ đơn — Hiển thị vị trí Bưu cục
+                </Text>
+              </View>
             )}
             
             <TouchableOpacity 
               style={[
                 styles.openMapsBtn,
-                { position: 'absolute', bottom: 12, left: '15%', width: '70%', justifyContent: 'center', alignItems: 'center' },
+                { position: 'absolute', bottom: 12, left: '12%', width: '76%', justifyContent: 'center', alignItems: 'center' },
                 isNavDisabled && styles.openMapsBtnDisabled,
               ]} 
               onPress={handleDirections}
               disabled={isNavDisabled}
-              activeOpacity={0.7}
+              activeOpacity={0.8}
             >
-              <Navigation color={isNavDisabled ? '#E2E8F0' : '#FFF'} size={14} />
+              <Navigation color={isNavDisabled ? '#E2E8F0' : '#FFF'} size={15} />
               <Text style={[styles.openMapsBtnText, isNavDisabled && styles.openMapsBtnTextDisabled]}>
                 {isNavDisabled && isRescheduled
                   ? 'Chưa đến giờ hẹn'
@@ -406,15 +535,23 @@ export const StopDetailScreen = () => {
         </View>
 
         {/* Package & COD Summary */}
-        <View style={COMMON_STYLES.card}>
+        <View
+          style={[
+            COMMON_STYLES.card,
+            styles.accentCard,
+            { borderLeftColor: stop.order.cod_amount > 0 ? '#D92D20' : '#059669' },
+          ]}
+        >
           <Text style={TYPOGRAPHY.title}>Thông tin đơn hàng</Text>
           
           <View style={styles.infoRow}>
-            <Package color={COLORS.textSecondary} size={20} />
-            <View style={{ marginLeft: 8, flex: 1 }}>
-              <Text style={TYPOGRAPHY.body}>Kiện hàng</Text>
+            <View style={styles.infoIconBox}>
+              <Package color={COLORS.textSecondary} size={18} />
+            </View>
+            <View style={{ marginLeft: 10, flex: 1 }}>
+              <Text style={styles.infoTitleText}>Kiện hàng</Text>
               {(stop.order.weight_kg || stop.order.volume_m3) ? (
-                <Text style={TYPOGRAPHY.bodySecondary}>
+                <Text style={[TYPOGRAPHY.bodySecondary, { fontVariant: ['tabular-nums'], marginTop: 2 }]}>
                   {stop.order.weight_kg ? `${stop.order.weight_kg} kg` : ''}
                   {stop.order.weight_kg && stop.order.volume_m3 ? '  ·  ' : ''}
                   {stop.order.volume_m3 ? `${(stop.order.volume_m3 * 1000).toFixed(1)} L` : ''}
@@ -423,13 +560,27 @@ export const StopDetailScreen = () => {
             </View>
           </View>
 
-          <View style={[styles.infoRow, { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 12, marginTop: 12 }]}>
-            <Wallet color={COLORS.primary} size={20} />
-            <View style={{ marginLeft: 8 }}>
+          <View style={[styles.infoRow, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12, marginTop: 12 }]}>
+            <View
+              style={[
+                styles.infoIconBox,
+                stop.order.cod_amount > 0
+                  ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
+                  : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+              ]}
+            >
+              <Wallet color={stop.order.cod_amount > 0 ? '#D92D20' : '#059669'} size={18} />
+            </View>
+            <View style={{ marginLeft: 10, flex: 1 }}>
               <Text style={TYPOGRAPHY.bodySecondary}>
                 {stop.order.cod_amount > 0 ? 'Số tiền COD cần thu' : 'Đã thanh toán trước'}
               </Text>
-              <Text style={[TYPOGRAPHY.header, { color: stop.order.cod_amount > 0 ? COLORS.primary : COLORS.success }]}>
+              <Text
+                style={[
+                  styles.codAmountDisplay,
+                  { color: stop.order.cod_amount > 0 ? '#D92D20' : COLORS.success },
+                ]}
+              >
                 {stop.order.cod_amount > 0
                   ? `${stop.order.cod_amount.toLocaleString('vi-VN')} ₫`
                   : '✓ Không cần thu COD'}
@@ -457,7 +608,7 @@ export const StopDetailScreen = () => {
               <Calendar color="#D97706" size={16} style={{ marginRight: 8, marginTop: 2 }} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rescheduleFieldLabel}>Thời gian hẹn giao lại:</Text>
-                <Text style={styles.rescheduleFieldValue}>
+                <Text style={[styles.rescheduleFieldValue, { fontVariant: ['tabular-nums'] }]}>
                   {rescheduleDateText || 'Chưa xác định thời gian cụ thể'}
                 </Text>
               </View>
@@ -529,8 +680,8 @@ export const StopDetailScreen = () => {
       <View style={styles.footer}>
         {isPendingSync ? (
           <View style={styles.terminalContainer}>
-            <View style={[styles.terminalBanner, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}>
-              <RotateCcw color="#D97706" size={18} />
+            <View style={[styles.terminalBanner, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
+              <RotateCcw color="#D97706" size={16} />
               <Text style={[styles.terminalText, { color: '#B45309' }]}>
                 Đơn hàng đang chờ đồng bộ tự động lên máy chủ
               </Text>
@@ -539,7 +690,7 @@ export const StopDetailScreen = () => {
         ) : isArrived ? (
           <View style={styles.arrivedActions}>
             <TouchableOpacity 
-              style={[COMMON_STYLES.successButton, { flex: 1, marginRight: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
+              style={[COMMON_STYLES.successButton, styles.stickyBtn, { flex: 1, marginRight: 6, gap: 6 }]}
               onPress={() => navigation.navigate('PODCompletion', { stopId: stop.id })}
             >
               <CheckCircle2 color="#FFF" size={16} />
@@ -547,7 +698,7 @@ export const StopDetailScreen = () => {
             </TouchableOpacity>
             
             <TouchableOpacity 
-              style={[COMMON_STYLES.dangerButton, { flex: 1, marginLeft: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
+              style={[COMMON_STYLES.dangerButton, styles.stickyBtn, { flex: 1, marginLeft: 6, gap: 6 }]}
               onPress={() => navigation.navigate('DeliveryFailure', { stopId: stop.id })}
             >
               <XCircle color={COLORS.danger} size={16} />
@@ -559,29 +710,29 @@ export const StopDetailScreen = () => {
             {stop.status === 'COMPLETED' ? (
               <View style={[styles.terminalBanner, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
                 <CheckCircle2 color={COLORS.success} size={18} />
-                <Text style={[styles.terminalText, { color: '#065F46' }]}>
+                <Text style={[styles.terminalText, { color: '#059669' }]}>
                   Đơn hàng đã được giao thành công
                 </Text>
               </View>
             ) : stop.status === 'FAILED' && !isRescheduled ? (
               <View style={[styles.terminalBanner, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
                 <XCircle color={COLORS.danger} size={18} />
-                <Text style={[styles.terminalText, { color: '#991B1B' }]}>
+                <Text style={[styles.terminalText, { color: '#DC2626' }]}>
                   Đơn hàng giao thất bại
                 </Text>
               </View>
             ) : isRescheduled ? (
               <View style={[styles.terminalBanner, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }]}>
                 <Clock color="#D97706" size={18} />
-                <Text style={[styles.terminalText, { color: '#B45309' }]}>
+                <Text style={[styles.terminalText, { color: '#B45309', fontVariant: ['tabular-nums'] }]}>
                   {rescheduleDateText
                     ? `Đã hẹn giao lại: ${rescheduleDateText} (Chưa đến giờ)`
                     : 'Đơn hàng đã được hẹn giao lại'}
                 </Text>
               </View>
             ) : (
-              <View style={[styles.terminalBanner, { backgroundColor: '#F3F4F6', borderColor: '#E5E7EB' }]}>
-                <Text style={[styles.terminalText, { color: '#374151' }]}>
+              <View style={[styles.terminalBanner, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' }]}>
+                <Text style={[styles.terminalText, { color: '#475569' }]}>
                   Đơn hàng đã được bỏ qua
                 </Text>
               </View>
@@ -594,25 +745,26 @@ export const StopDetailScreen = () => {
               style={[
                 COMMON_STYLES.primaryButton,
                 styles.directionsButton,
+                styles.stickyBtn,
                 isNavDisabled && styles.directionsButtonDisabled,
               ]}
               onPress={handleDirections}
               disabled={isArriving || isNavDisabled}
             >
-              <Navigation color="#FFF" size={18} style={{ marginRight: 8 }} />
+              <Navigation color="#FFF" size={17} style={{ marginRight: 6 }} />
               <Text style={TYPOGRAPHY.buttonText}>Chỉ đường</Text>
             </TouchableOpacity>
 
             {/* Mark arrived button */}
             <TouchableOpacity
-              style={[COMMON_STYLES.primaryButton, styles.arrivedButton, isArriving && { opacity: 0.7 }]}
+              style={[COMMON_STYLES.primaryButton, styles.arrivedButton, styles.stickyBtn, isArriving && { opacity: 0.7 }]}
               onPress={handleMarkArrived}
               disabled={isArriving}
             >
               {isArriving ? (
-                <ActivityIndicator color="#FFF" size="small" style={{ marginRight: 8 }} />
+                <ActivityIndicator color="#FFF" size="small" style={{ marginRight: 6 }} />
               ) : (
-                <MapPin color="#FFF" size={18} style={{ marginRight: 8 }} />
+                <MapPin color="#FFF" size={17} style={{ marginRight: 6 }} />
               )}
               <Text style={TYPOGRAPHY.buttonText}>{isArriving ? 'ĐANG GỬI...' : 'ĐÃ ĐẾN NƠI'}</Text>
             </TouchableOpacity>
@@ -633,7 +785,15 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   backButton: {
-    marginRight: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   headerTitleContainer: {
     flex: 1,
@@ -642,73 +802,136 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   badge: {
-    backgroundColor: '#FEF3C7',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: SIZES.radius_sm,
+    borderRadius: 6,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   badgeText: {
     color: '#D97706',
     fontSize: 12,
-    fontWeight: 'bold',
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  accentCard: {
+    borderLeftWidth: 3,
   },
   customerInfoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
+    marginTop: 8,
+  },
+  receiverNameText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+  },
+  receiverPhoneText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#475569',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
   contactActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   actionCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  callBtnBox: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  smsBtnBox: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   addressContainer: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: COLORS.background,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     padding: 12,
-    borderRadius: SIZES.radius_md,
-    marginBottom: 16,
+    borderRadius: 8,
+    marginBottom: 14,
   },
-  mapThumbnail: {
-    height: 130,
-    backgroundColor: '#E5E7EB',
-    borderRadius: SIZES.radius_md,
-    justifyContent: 'center',
+  addressValueText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textPrimary,
+  },
+  mapFrame: {
+    marginTop: 2,
+    width: '100%',
+    height: 250,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F1F5F9',
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  missingCoordBanner: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    backgroundColor: 'rgba(255, 251, 235, 0.96)',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  missingCoordText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B45309',
+    flex: 1,
   },
   openMapsBtn: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#0F172A',
+    minHeight: 44,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: 8,
     gap: 6,
-    marginTop: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 3,
+    elevation: 2,
   },
   openMapsBtnDisabled: {
-    backgroundColor: 'rgba(100, 116, 139, 0.94)',
-    shadowOpacity: 0.1,
+    backgroundColor: 'rgba(100, 116, 139, 0.92)',
     elevation: 1,
   },
   openMapsBtnText: {
     color: '#FFF',
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -720,6 +943,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
+  infoIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  infoTitleText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+  },
+  codAmountDisplay: {
+    fontSize: 20,
+    fontWeight: '800',
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
   footer: {
     position: 'absolute',
     bottom: 0,
@@ -729,7 +973,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingBottom: 24,
+    paddingBottom: Platform.OS === 'ios' ? 26 : 16,
+  },
+  stickyBtn: {
+    minHeight: 52,
+    borderRadius: 8,
   },
   footerActions: {
     flexDirection: 'row',
@@ -737,7 +985,7 @@ const styles = StyleSheet.create({
   },
   directionsButton: {
     flex: 1,
-    backgroundColor: '#1D4ED8',
+    backgroundColor: '#2563EB',
   },
   directionsButtonDisabled: {
     backgroundColor: '#94A3B8',
@@ -745,6 +993,7 @@ const styles = StyleSheet.create({
   },
   arrivedButton: {
     flex: 1,
+    backgroundColor: '#0F172A',
   },
   arrivedActions: {
     flexDirection: 'row',
@@ -757,21 +1006,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: SIZES.radius_md,
+    minHeight: 50,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 8,
     borderWidth: 1,
     gap: 8,
   },
   terminalText: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 13,
+    fontWeight: '700',
   },
   rescheduleCard: {
     backgroundColor: '#FFFBEB',
     borderColor: '#FDE68A',
     borderWidth: 1,
-    marginTop: SIZES.padding_md,
+    marginTop: 0,
   },
   rescheduleCardHeader: {
     flexDirection: 'row',
@@ -785,14 +1035,14 @@ const styles = StyleSheet.create({
   },
   rescheduleBadge: {
     backgroundColor: '#FEF3C7',
-    borderColor: '#FCD34D',
+    borderColor: '#FDE68A',
     borderWidth: 1,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 8,
+    borderRadius: 6,
   },
   rescheduleBadgeText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     color: '#B45309',
   },
@@ -814,13 +1064,13 @@ const styles = StyleSheet.create({
   rescheduleRecordedText: {
     fontSize: 11,
     color: '#B45309',
-    fontStyle: 'italic',
+    fontVariant: ['tabular-nums'],
   },
   failureCard: {
     backgroundColor: '#FEF2F2',
     borderColor: '#FECACA',
     borderWidth: 1,
-    marginTop: SIZES.padding_md,
+    marginTop: 0,
   },
   failureCardHeader: {
     flexDirection: 'row',

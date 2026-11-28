@@ -1,51 +1,80 @@
 import { StyleSheet } from 'react-native';
+import { TOKENS } from './tokens';
 
-export const COLORS = {
-  primary: '#FA7070', // Coral / Warm Rose
-  success: '#10B981', // Forest Green
-  danger: '#EF4444', // Soft Red
-  background: '#F8F9FA', // Warm Gray Canvas
-  surface: '#FFFFFF', // Solid White
-  textPrimary: '#111827',
-  textSecondary: '#6B7280',
-  border: '#E5E7EB',
-  inactive: '#9CA3AF',
+export { TOKENS };
+
+export const COLORS: {
+  primary: string;
+  brand: string;
+  success: string;
+  warning: string;
+  danger: string;
+  info: string;
+  background: string;
+  surface: string;
+  surfaceSubtle: string;
+  textPrimary: string;
+  textSecondary: string;
+  border: string;
+  borderStrong: string;
+  inactive: string;
+} = {
+  primary: TOKENS.colors.primary, // Deep Slate #0F172A
+  brand: TOKENS.colors.brand, // Brand Crimson #D92D20
+  success: TOKENS.colors.status.success.text, // #059669
+  warning: TOKENS.colors.status.warning.text, // #D97706
+  danger: TOKENS.colors.status.danger.text, // #DC2626
+  info: TOKENS.colors.status.info.text, // #2563EB
+  background: TOKENS.colors.canvas, // #F8FAFC
+  surface: TOKENS.colors.surface, // #FFFFFF
+  surfaceSubtle: TOKENS.colors.surfaceSubtle, // #F1F5F9
+  textPrimary: TOKENS.colors.textPrimary, // #0F172A
+  textSecondary: TOKENS.colors.textSecondary, // #475569
+  border: TOKENS.colors.border, // #E2E8F0
+  borderStrong: TOKENS.colors.borderStrong, // #CBD5E1
+  inactive: TOKENS.colors.textMuted, // #94A3B8
 };
 
 export const SIZES = {
-  radius_sm: 8,
-  radius_md: 12, // rounded-xl for action buttons
-  radius_lg: 16, // rounded-2xl for surface cards
+  radius_sm: TOKENS.radii.badge, // 6px for badges/tags
+  radius_md: TOKENS.radii.control, // 8px for buttons/inputs
+  radius_lg: TOKENS.radii.card, // 10px for cards/modals
   padding_sm: 8,
-  padding_md: 16, // Surface card padding
+  padding_md: 16,
   padding_lg: 24,
-  button_height: 56, // h-14 large touch-friendly target height
+  button_height: 48, // Minimum 48px thumb-friendly tap target
 };
 
 export const TYPOGRAPHY = StyleSheet.create({
   header: {
-    fontSize: 24,
-    fontWeight: 'bold',
+    fontSize: 20,
+    fontWeight: '700',
     color: COLORS.textPrimary,
+    letterSpacing: -0.3,
   },
   title: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
     color: COLORS.textPrimary,
+    letterSpacing: -0.2,
   },
   body: {
-    fontSize: 16,
+    fontSize: 15,
     color: COLORS.textPrimary,
   },
   bodySecondary: {
-    fontSize: 14,
+    fontSize: 13,
     color: COLORS.textSecondary,
   },
+  tabular: {
+    fontVariant: ['tabular-nums'],
+  },
   buttonText: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 14,
+    fontWeight: '700',
     color: '#FFFFFF',
     textTransform: 'uppercase',
+    letterSpacing: 0.4,
   },
 });
 
@@ -60,16 +89,26 @@ export const COMMON_STYLES = StyleSheet.create({
     padding: SIZES.padding_md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: '#000',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
     marginBottom: SIZES.padding_md,
   },
   primaryButton: {
     backgroundColor: COLORS.primary,
-    height: SIZES.button_height,
+    minHeight: SIZES.button_height,
+    paddingHorizontal: 16,
+    borderRadius: SIZES.radius_md,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexDirection: 'row',
+  },
+  brandButton: {
+    backgroundColor: COLORS.brand,
+    minHeight: SIZES.button_height,
+    paddingHorizontal: 16,
     borderRadius: SIZES.radius_md,
     justifyContent: 'center',
     alignItems: 'center',
@@ -77,26 +116,43 @@ export const COMMON_STYLES = StyleSheet.create({
   },
   successButton: {
     backgroundColor: COLORS.success,
-    height: SIZES.button_height,
+    minHeight: SIZES.button_height,
+    paddingHorizontal: 16,
     borderRadius: SIZES.radius_md,
     justifyContent: 'center',
     alignItems: 'center',
     flexDirection: 'row',
   },
   dangerButton: {
-    backgroundColor: 'transparent',
-    height: SIZES.button_height,
+    backgroundColor: '#FEF2F2',
+    minHeight: SIZES.button_height,
+    paddingHorizontal: 16,
     borderRadius: SIZES.radius_md,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: COLORS.danger,
+    borderColor: '#FECACA',
     flexDirection: 'row',
   },
   dangerButtonText: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 14,
+    fontWeight: '700',
     color: COLORS.danger,
     textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  dotBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: SIZES.radius_sm,
+    borderWidth: 1,
+    gap: 6,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
 });

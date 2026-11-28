@@ -43,9 +43,16 @@ try {
  *   5. Native Alert modal with direct navigation shortcut to Tasks tab
  */
 export const SocketNotificationHandler: React.FC = () => {
-  const { isAuthenticated, accessToken, user, refreshDriverProfile } = useAuth();
-  const { refreshRoute } = useAppContext();
+  const { isAuthenticated, accessToken, user, driverProfile, refreshDriverProfile } = useAuth();
+  const { refreshRoute, shift } = useAppContext();
   const toast = useToast();
+
+  // Keep socket alive in background whenever driver has an active/open shift so LocationService pings reach backend
+  const hasOpenShift =
+    shift?.status === 'OPEN' ||
+    driverProfile?.currentShiftStatus === 'ONLINE_READY' ||
+    driverProfile?.currentShiftStatus === 'BUSY' ||
+    driverProfile?.currentShiftStatus === 'ON_DUTY';
 
   // 1. Manage socket connection lifecycle upon auth change
   useEffect(() => {
@@ -58,15 +65,24 @@ export const SocketNotificationHandler: React.FC = () => {
     }
   }, [isAuthenticated, accessToken, user?.role, user?.id]);
 
-  // 2. STEP 4: Manage socket lifecycle on AppState change (background / active)
+  // 2. STEP 4: Manage socket lifecycle on AppState change (keep alive when shift is OPEN)
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       console.log(`[SocketNotificationHandler] AppState changed to: ${nextAppState}`);
       const socket = getSocket();
 
       if (nextAppState === 'background') {
-        console.log('[SocketNotificationHandler] App went to background → disconnecting socket');
-        socket?.disconnect();
+        if (isAuthenticated && user?.role === 'DRIVER' && hasOpenShift) {
+          console.log('[SocketNotificationHandler] App backgrounded with OPEN shift → keeping socket connected for GPS pings');
+          if (socket && !socket.connected) {
+            socket.connect();
+          } else if (!socket && accessToken) {
+            connectSocket(accessToken);
+          }
+        } else {
+          console.log('[SocketNotificationHandler] App went to background (no active shift) → disconnecting socket');
+          socket?.disconnect();
+        }
       } else if (nextAppState === 'active') {
         console.log('[SocketNotificationHandler] App became active → reconnecting socket');
         if (isAuthenticated && accessToken && user?.role === 'DRIVER') {
@@ -83,7 +99,7 @@ export const SocketNotificationHandler: React.FC = () => {
     return () => {
       subscription.remove();
     };
-  }, [isAuthenticated, accessToken, user?.role]);
+  }, [isAuthenticated, accessToken, user?.role, hasOpenShift]);
 
   // 3. STEP 1: Listen for 'new_route_assigned' & 'server:new_route_assigned'
   useEffect(() => {

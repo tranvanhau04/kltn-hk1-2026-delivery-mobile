@@ -1,7 +1,7 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Home, Truck, ClipboardList, User } from 'lucide-react-native';
-import { COLORS } from '../theme/theme';
+import { TOKENS } from '../theme/tokens';
 import { HomeScreen } from '../screens/tabs/HomeScreen';
 import { FleetScreen } from '../screens/tabs/FleetScreen';
 import { AccountScreen } from '../screens/tabs/AccountScreen';
@@ -29,13 +29,22 @@ export const MainTabNavigator = () => {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.inactive,
+        tabBarActiveTintColor: TOKENS.colors.brand,
+        tabBarInactiveTintColor: TOKENS.colors.tabInactive,
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '600',
+          letterSpacing: 0.1,
+        },
         tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          paddingBottom: 4,
-          paddingTop: 4,
+          backgroundColor: '#FFFFFF',
+          borderTopWidth: 1,
+          borderTopColor: '#E2E8F0',
+          elevation: 0,
+          shadowOpacity: 0,
+          paddingBottom: 6,
+          paddingTop: 6,
+          height: 60,
         },
         tabBarIcon: ({ color, size }) => renderTabBarIcon(route.name, color, size),
       })}

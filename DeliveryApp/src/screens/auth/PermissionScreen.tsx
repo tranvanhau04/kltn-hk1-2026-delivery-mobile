@@ -105,25 +105,30 @@ export const PermissionScreen = ({ onAllGranted }: { onAllGranted?: () => void }
   return (
     <SafeAreaView style={COMMON_STYLES.container} edges={['top', 'bottom']}>
       <View style={styles.content}>
-        <Text style={[TYPOGRAPHY.header, { fontSize: 28, marginBottom: 12 }]}>Quyền Ứng Dụng</Text>
-        <Text style={[TYPOGRAPHY.bodySecondary, { marginBottom: 32 }]}>
-          LogisticsPro yêu cầu các quyền sau để hoạt động chính xác trong suốt ca làm việc của bạn.
+        <View style={styles.headerTag}>
+          <View style={styles.headerDot} />
+          <Text style={styles.headerTagText}>THIẾT LẬP CA LÀM VIỆC</Text>
+        </View>
+        <Text style={styles.screenTitle}>Quyền Ứng Dụng</Text>
+        <Text style={[TYPOGRAPHY.bodySecondary, { marginBottom: 24, lineHeight: 20 }]}>
+          SmartExpress yêu cầu các quyền hệ thống sau để định vị lộ trình và ghi nhận minh chứng giao hàng chính xác.
         </Text>
 
         <View style={COMMON_STYLES.card}>
           {/* Location */}
           <View style={styles.permissionRow}>
             <View style={[styles.iconContainer, perms.location && styles.iconGranted]}>
-              <MapPin color={perms.location ? '#10B981' : COLORS.primary} size={24} />
+              <MapPin color={perms.location ? '#059669' : '#0F172A'} size={20} />
             </View>
             <View style={styles.textContainer}>
-              <Text style={TYPOGRAPHY.title}>Dịch vụ Vị trí</Text>
+              <Text style={styles.permTitle}>Dịch vụ Vị trí</Text>
               <Text style={TYPOGRAPHY.bodySecondary}>Dùng để theo dõi tuyến đường và điều hướng</Text>
             </View>
             <Switch
               value={perms.location}
               onValueChange={handleLocationToggle}
-              trackColor={{ false: COLORS.border, true: COLORS.success }}
+              trackColor={{ false: '#CBD5E1', true: '#059669' }}
+              thumbColor="#FFFFFF"
               disabled={perms.location}
             />
           </View>
@@ -133,16 +138,17 @@ export const PermissionScreen = ({ onAllGranted }: { onAllGranted?: () => void }
           {/* Camera */}
           <View style={styles.permissionRow}>
             <View style={[styles.iconContainer, perms.camera && styles.iconGranted]}>
-              <CameraIcon color={perms.camera ? '#10B981' : COLORS.primary} size={24} />
+              <CameraIcon color={perms.camera ? '#059669' : '#0F172A'} size={20} />
             </View>
             <View style={styles.textContainer}>
-              <Text style={TYPOGRAPHY.title}>Truy cập Máy ảnh</Text>
+              <Text style={styles.permTitle}>Truy cập Máy ảnh</Text>
               <Text style={TYPOGRAPHY.bodySecondary}>Yêu cầu để chụp POD và bằng chứng thất bại</Text>
             </View>
             <Switch
               value={perms.camera}
               onValueChange={handleCameraToggle}
-              trackColor={{ false: COLORS.border, true: COLORS.success }}
+              trackColor={{ false: '#CBD5E1', true: '#059669' }}
+              thumbColor="#FFFFFF"
               disabled={perms.camera}
             />
           </View>
@@ -152,16 +158,17 @@ export const PermissionScreen = ({ onAllGranted }: { onAllGranted?: () => void }
           {/* Notifications */}
           <View style={styles.permissionRow}>
             <View style={[styles.iconContainer, perms.notifications && styles.iconGranted]}>
-              <Bell color={perms.notifications ? '#10B981' : COLORS.primary} size={24} />
+              <Bell color={perms.notifications ? '#059669' : '#0F172A'} size={20} />
             </View>
             <View style={styles.textContainer}>
-              <Text style={TYPOGRAPHY.title}>Thông báo Đẩy</Text>
+              <Text style={styles.permTitle}>Thông báo Đẩy</Text>
               <Text style={TYPOGRAPHY.bodySecondary}>Cập nhật về các tuyến được giao mới và tin nhắn</Text>
             </View>
             <Switch
               value={perms.notifications}
               onValueChange={handleNotificationToggle}
-              trackColor={{ false: COLORS.border, true: COLORS.success }}
+              trackColor={{ false: '#CBD5E1', true: '#059669' }}
+              thumbColor="#FFFFFF"
               disabled={perms.notifications}
             />
           </View>
@@ -177,7 +184,7 @@ export const PermissionScreen = ({ onAllGranted }: { onAllGranted?: () => void }
 
       <View style={styles.footer}>
         <TouchableOpacity
-          style={[COMMON_STYLES.primaryButton, !allGranted && styles.buttonDisabled]}
+          style={[COMMON_STYLES.primaryButton, styles.continueBtn, !allGranted && styles.buttonDisabled]}
           onPress={handleContinue}
           disabled={!allGranted}
           activeOpacity={0.8}
@@ -197,22 +204,63 @@ const styles = StyleSheet.create({
     padding: SIZES.padding_lg,
     justifyContent: 'center',
   },
+  headerTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginBottom: 12,
+    gap: 6,
+  },
+  headerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#D92D20',
+  },
+  headerTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    letterSpacing: 0.5,
+  },
+  screenTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+    marginBottom: 8,
+  },
   permissionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 12,
   },
   iconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#FEE2E2', // light red
+    width: 42,
+    height: 42,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 16,
+    marginRight: 14,
   },
   iconGranted: {
-    backgroundColor: '#D1FAE5', // light green
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  permTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 2,
   },
   textContainer: {
     flex: 1,
@@ -221,19 +269,27 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: COLORS.border,
-    marginVertical: 4,
+    marginVertical: 2,
   },
   statusHint: {
     textAlign: 'center',
     color: COLORS.textSecondary,
     fontSize: 13,
-    marginTop: 16,
+    marginTop: 12,
   },
   footer: {
-    padding: SIZES.padding_lg,
-    paddingBottom: 32,
+    paddingHorizontal: SIZES.padding_lg,
+    paddingTop: 14,
+    paddingBottom: 24,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  continueBtn: {
+    minHeight: 52,
+    borderRadius: 8,
   },
   buttonDisabled: {
-    opacity: 0.5,
+    opacity: 0.45,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   RefreshCw,
   CheckCircle2,
-  XCircle,
   ArrowLeft,
   DollarSign,
   MapPin,
@@ -39,6 +38,84 @@ import {
   failStopApi,
   isApiError,
 } from '../../lib/api';
+import { Stop } from '../../types/mobile';
+
+const CompletedStopCard = React.memo(function CompletedStopCard({ item }: { item: Stop }) {
+  const isSuccess = item.status === 'COMPLETED';
+  const codAmount = item.order.cod_amount || 0;
+
+  return (
+    <View
+      style={[
+        COMMON_STYLES.card,
+        styles.stopCard,
+        { borderLeftColor: isSuccess ? '#059669' : '#DC2626' },
+      ]}
+    >
+      <View style={styles.itemHeader}>
+        <View style={styles.orderCodeBadge}>
+          <Text style={styles.seqText}>#{item.sequence_no}</Text>
+          <Text style={styles.orderCode}>{item.order.code}</Text>
+        </View>
+
+        {isSuccess ? (
+          <View style={styles.statusBadgeSuccess}>
+            <View style={[styles.badgeDot, { backgroundColor: '#059669' }]} />
+            <Text style={styles.statusTextSuccess}>ĐÃ GIAO</Text>
+          </View>
+        ) : (
+          <View style={styles.statusBadgeFailed}>
+            <View style={[styles.badgeDot, { backgroundColor: '#DC2626' }]} />
+            <Text style={styles.statusTextFailed}>THẤT BẠI</Text>
+          </View>
+        )}
+      </View>
+
+      {item.order.receiver_name ? (
+        <Text style={styles.customerLine}>
+          {item.order.receiver_name}{' '}
+          {item.order.receiver_phone ? `• ${item.order.receiver_phone}` : ''}
+        </Text>
+      ) : null}
+
+      <View style={styles.addressRow}>
+        <MapPin color={COLORS.textSecondary} size={15} style={{ marginRight: 6, marginTop: 2 }} />
+        <Text style={[TYPOGRAPHY.bodySecondary, { flex: 1 }]}>
+          {item.order.delivery_address}
+        </Text>
+      </View>
+
+      <View style={styles.itemFooter}>
+        <View style={styles.codBadge}>
+          <DollarSign
+            color={isSuccess && codAmount > 0 ? '#059669' : COLORS.textSecondary}
+            size={14}
+          />
+          <Text
+            style={[
+              styles.codAmountText,
+              { color: isSuccess && codAmount > 0 ? '#059669' : COLORS.textSecondary },
+            ]}
+          >
+            COD: {codAmount.toLocaleString('vi-VN')} VND
+          </Text>
+        </View>
+
+        {item.arrived_at && (
+          <View style={styles.timeBadge}>
+            <Clock color={COLORS.textSecondary} size={13} style={{ marginRight: 4 }} />
+            <Text style={styles.timeText}>
+              {new Date(item.arrived_at).toLocaleTimeString('vi-VN', {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </Text>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+});
 
 export const HistorySyncScreen = () => {
   const { stops, refreshRoute } = useAppContext();
@@ -66,8 +143,15 @@ export const HistorySyncScreen = () => {
     }, [loadQueue]),
   );
 
-  const completedStops = stops.filter(
-    (s) => s.status === 'COMPLETED' || s.status === 'FAILED',
+  const completedStops = useMemo(
+    () => stops.filter((s) => s.status === 'COMPLETED' || s.status === 'FAILED'),
+    [stops],
+  );
+
+  const extractCompletedStopKey = useCallback((item: Stop) => item.id, []);
+  const renderCompletedStopItem = useCallback(
+    ({ item }: { item: Stop }) => <CompletedStopCard item={item} />,
+    [],
   );
 
   // Pull-to-refresh
@@ -196,21 +280,21 @@ export const HistorySyncScreen = () => {
           style={styles.backButton}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <ArrowLeft color={COLORS.textPrimary} size={24} />
+          <ArrowLeft color={COLORS.textPrimary} size={20} />
         </TouchableOpacity>
         <Text style={TYPOGRAPHY.header}>Lịch sử & Đồng bộ</Text>
       </View>
 
-      {/* Offline Sync Banner */}
+      {/* Slim High-Contrast Offline Sync Banner */}
       {offlineQueue.length > 0 ? (
         <View style={styles.syncBanner}>
           <View style={styles.syncInfo}>
-            <RefreshCw color="#D97706" size={20} style={{ marginRight: 8 }} />
-            <View>
+            <RefreshCw color="#FBBF24" size={17} style={{ marginRight: 8 }} />
+            <View style={{ flex: 1 }}>
               <Text style={styles.syncText}>
-                {offlineQueue.length} tác vụ đang chờ đồng bộ ngoại tuyến
+                {offlineQueue.length} tác vụ chờ đồng bộ ngoại tuyến
               </Text>
-              <Text style={styles.syncSubText}>Dữ liệu POD/Điểm dừng lưu cục bộ</Text>
+              <Text style={styles.syncSubText}>Dữ liệu POD/Điểm dừng đã lưu an toàn</Text>
             </View>
           </View>
           <TouchableOpacity
@@ -227,7 +311,7 @@ export const HistorySyncScreen = () => {
         </View>
       ) : (
         <View style={styles.syncedBanner}>
-          <Check color={COLORS.success} size={18} style={{ marginRight: 8 }} />
+          <Check color={COLORS.success} size={16} style={{ marginRight: 8 }} />
           <Text style={styles.syncedText}>Tất cả dữ liệu đã được đồng bộ trực tuyến</Text>
         </View>
       )}
@@ -235,7 +319,12 @@ export const HistorySyncScreen = () => {
       {/* List of Delivered & Failed Stops */}
       <FlatList
         data={completedStops}
-        keyExtractor={(item) => item.id}
+        keyExtractor={extractCompletedStopKey}
+        renderItem={renderCompletedStopItem}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={true}
         contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 80 }}
         refreshControl={
           <RefreshControl
@@ -246,89 +335,20 @@ export const HistorySyncScreen = () => {
         }
         ListHeaderComponent={
           completedStops.length > 0 ? (
-            <Text style={[TYPOGRAPHY.bodySecondary, { marginBottom: 12, fontWeight: '600' }]}>
+            <Text style={styles.listHeaderLabel}>
               DANH SÁCH ĐƠN HÀNG TRONG NGÀY ({completedStops.length})
             </Text>
           ) : undefined
         }
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            <CheckCircle2 color={COLORS.textSecondary} size={48} style={{ opacity: 0.4, marginBottom: 12 }} />
+            <CheckCircle2 color={COLORS.textSecondary} size={44} style={{ opacity: 0.4, marginBottom: 12 }} />
             <Text style={TYPOGRAPHY.title}>Chưa có đơn hoàn thành</Text>
             <Text style={[TYPOGRAPHY.bodySecondary, { textAlign: 'center', marginTop: 4 }]}>
               Các đơn hàng sau khi giao hoặc báo thất bại sẽ hiển thị tại đây.
             </Text>
           </View>
         }
-        renderItem={({ item }) => {
-          const isSuccess = item.status === 'COMPLETED';
-          const codAmount = item.order.cod_amount || 0;
-
-          return (
-            <View style={[COMMON_STYLES.card, styles.stopCard]}>
-              <View style={styles.itemHeader}>
-                <View style={styles.orderCodeBadge}>
-                  <Text style={styles.seqText}>#{item.sequence_no}</Text>
-                  <Text style={styles.orderCode}>{item.order.code}</Text>
-                </View>
-
-                {isSuccess ? (
-                  <View style={styles.statusBadgeSuccess}>
-                    <CheckCircle2 color={COLORS.success} size={14} style={{ marginRight: 4 }} />
-                    <Text style={styles.statusTextSuccess}>ĐÃ GIAO</Text>
-                  </View>
-                ) : (
-                  <View style={styles.statusBadgeFailed}>
-                    <XCircle color={COLORS.danger} size={14} style={{ marginRight: 4 }} />
-                    <Text style={styles.statusTextFailed}>THẤT BẠI</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Customer info */}
-              {item.order.receiver_name ? (
-                <Text style={[TYPOGRAPHY.body, { fontWeight: '600', marginTop: 8 }]}>
-                  {item.order.receiver_name} {item.order.receiver_phone ? `• ${item.order.receiver_phone}` : ''}
-                </Text>
-              ) : null}
-
-              {/* Address */}
-              <View style={styles.addressRow}>
-                <MapPin color={COLORS.textSecondary} size={15} style={{ marginRight: 6, marginTop: 2 }} />
-                <Text style={[TYPOGRAPHY.bodySecondary, { flex: 1 }]}>
-                  {item.order.delivery_address}
-                </Text>
-              </View>
-
-              {/* COD & Arrived info footer */}
-              <View style={styles.itemFooter}>
-                <View style={styles.codBadge}>
-                  <DollarSign color={isSuccess && codAmount > 0 ? '#047857' : COLORS.textSecondary} size={14} />
-                  <Text
-                    style={[
-                      styles.codAmountText,
-                      { color: isSuccess && codAmount > 0 ? '#047857' : COLORS.textSecondary },
-                    ]}
-                  >
-                    COD: {codAmount.toLocaleString('vi-VN')} VND
-                  </Text>
-                </View>
-
-                {item.arrived_at && (
-                  <View style={styles.timeBadge}>
-                    <Clock color={COLORS.textSecondary} size={13} style={{ marginRight: 4 }} />
-                    <Text style={styles.timeText}>
-                      {new Date(item.arrived_at).toLocaleTimeString('vi-VN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </Text>
-                  </View>
-                )}
-              </View>
-            </View>
-          );
-        }}
       />
     </SafeAreaView>
   );
@@ -344,60 +364,81 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.border,
   },
   backButton: {
-    marginRight: 16,
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
   },
   syncBanner: {
-    backgroundColor: '#FEF3C7',
-    padding: SIZES.padding_md,
+    backgroundColor: '#0F172A',
+    paddingHorizontal: SIZES.padding_md,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
-    borderBottomColor: '#FDE68A',
+    borderBottomColor: '#1E293B',
   },
   syncInfo: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    paddingRight: 8,
   },
   syncText: {
-    color: '#92400E',
+    color: '#F8FAFC',
     fontWeight: '700',
     fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   syncSubText: {
-    color: '#B45309',
+    color: '#94A3B8',
     fontSize: 11,
-    marginTop: 2,
+    marginTop: 1,
   },
   syncButton: {
-    backgroundColor: '#D97706',
+    backgroundColor: '#D92D20',
+    minHeight: 38,
     paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: SIZES.radius_sm,
-    marginLeft: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 8,
   },
   syncButtonText: {
     color: '#FFF',
-    fontWeight: 'bold',
+    fontWeight: '700',
     fontSize: 12,
   },
   syncedBanner: {
     backgroundColor: '#ECFDF5',
     paddingHorizontal: SIZES.padding_md,
-    paddingVertical: 10,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: '#A7F3D0',
   },
   syncedText: {
-    color: '#065F46',
-    fontSize: 13,
-    fontWeight: '500',
+    color: '#059669',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  listHeaderLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: '#64748B',
+    marginBottom: 12,
+    fontVariant: ['tabular-nums'],
   },
   stopCard: {
     marginBottom: 12,
+    borderLeftWidth: 3,
   },
   itemHeader: {
     flexDirection: 'row',
@@ -409,46 +450,65 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   seqText: {
-    fontWeight: 'bold',
+    fontWeight: '800',
     color: COLORS.primary,
     marginRight: 6,
-    fontSize: 14,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   orderCode: {
     fontWeight: '700',
-    fontSize: 15,
+    fontSize: 14,
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  customerLine: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textPrimary,
+    marginTop: 8,
+    fontVariant: ['tabular-nums'],
   },
   addressRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginTop: 8,
+    marginTop: 6,
+  },
+  badgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 5,
   },
   statusBadgeSuccess: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#D1FAE5',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 6,
   },
   statusTextSuccess: {
     color: COLORS.success,
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   statusBadgeFailed: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEE2E2',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 6,
   },
   statusTextFailed: {
     color: COLORS.danger,
     fontSize: 11,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
   itemFooter: {
     flexDirection: 'row',
@@ -457,7 +517,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    borderTopColor: '#F1F5F9',
   },
   codBadge: {
     flexDirection: 'row',
@@ -467,6 +527,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     marginLeft: 2,
+    fontVariant: ['tabular-nums'],
   },
   timeBadge: {
     flexDirection: 'row',
@@ -475,6 +536,7 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   emptyState: {
     alignItems: 'center',

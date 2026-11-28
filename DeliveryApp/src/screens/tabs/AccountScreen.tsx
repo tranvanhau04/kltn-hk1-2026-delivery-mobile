@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -60,9 +60,11 @@ import {
   ApiAccountSummaryResponse,
   ApiShiftHistoryItem,
   ApiDriverEarningsResponse,
+  ApiEarningsOrderBreakdown,
 } from '../../lib/api';
 import { disconnectSocket } from '../../lib/socketClient';
 import { stopTracking } from '../../services/LocationService';
+import { computePeriodEarnings, roundToThousandVnd } from '../../utils/earnings';
 
 // ─── Storage Keys & Defaults ──────────────────────────────────────────────────
 const NOTIFICATION_SETTINGS_KEY = '@driver_notification_settings';
@@ -85,12 +87,6 @@ const formatCleanZones = (zones: string[]): string => {
   const joined = zones.join(' / ');
   const cleaned = joined.replace(/^khu\s*vực\s*[:\s-]*/i, '').trim();
   return cleaned || joined;
-};
-
-// ─── Helper: Round Amount to Nearest Thousand VND ────────────────────────────
-const roundToThousand = (amount?: number | null): number => {
-  if (!amount || isNaN(amount)) return 0;
-  return Math.round(amount / 1000) * 1000;
 };
 
 // ─── Helper: Dynamic Notification Subtitle ───────────────────────────────────
@@ -118,28 +114,37 @@ function formatDateTime(dateStr?: string | null): string {
   }
 }
 
-// ─── Shift Status Badge ───────────────────────────────────────────────────────
+// ─── Shift Status Badge (Compact Dot-Badge) ───────────────────────────────────
 const ShiftBadge = ({ status, label }: { status?: string; label?: string }) => {
   let bg = '#F1F5F9';
-  let text = '#64748B';
+  let border = '#E2E8F0';
+  let text = '#475569';
+  let dot = '#94A3B8';
   let textLabel = label || 'Chưa mở ca';
 
   if (status === 'OPEN') {
-    bg = '#D1FAE5';
+    bg = '#ECFDF5';
+    border = '#A7F3D0';
     text = '#059669';
+    dot = '#059669';
     textLabel = label || 'Đang mở ca';
   } else if (status === 'PENDING_SETTLEMENT') {
-    bg = '#FEF3C7';
+    bg = '#FFFBEB';
+    border = '#FDE68A';
     text = '#D97706';
+    dot = '#D97706';
     textLabel = label || 'Chờ đối soát';
   } else if (status === 'CLOSED' || status === 'RECONCILED') {
-    bg = '#ECFDF5';
-    text = '#047857';
+    bg = '#EFF6FF';
+    border = '#BFDBFE';
+    text = '#2563EB';
+    dot = '#2563EB';
     textLabel = label || 'Đã chốt đối soát';
   }
 
   return (
-    <View style={[styles.shiftBadge, { backgroundColor: bg }]}>
+    <View style={[styles.shiftBadge, { backgroundColor: bg, borderColor: border }]}>
+      <View style={[styles.shiftBadgeDot, { backgroundColor: dot }]} />
       <Text style={[styles.shiftBadgeText, { color: text }]}>{textLabel}</Text>
     </View>
   );
@@ -174,13 +179,140 @@ const ActionRow = ({ icon, label, subtitle, onPress, isLast = false }: ActionRow
 
 // ─── Metric Card ─────────────────────────────────────────────────────────────
 type MetricCardProps = { icon: React.ReactNode; value: string; label: string; accent?: string };
-const MetricCard = ({ icon, value, label, accent }: MetricCardProps) => (
-  <View style={styles.metricCard}>
-    {icon}
-    <Text style={[styles.metricValue, accent ? { color: accent } : {}]}>{value}</Text>
-    <Text style={styles.metricLabel}>{label}</Text>
-  </View>
-);
+const MetricCard = React.memo(function MetricCard({ icon, value, label, accent }: MetricCardProps) {
+  return (
+    <View style={styles.metricCard}>
+      {icon}
+      <Text style={[styles.metricValue, accent ? { color: accent } : {}]}>{value}</Text>
+      <Text style={styles.metricLabel}>{label}</Text>
+    </View>
+  );
+});
+
+// ─── Memoized Earnings Order Item ────────────────────────────────────────────
+const EarningsOrderCard = React.memo(function EarningsOrderCard({
+  order,
+}: {
+  order: ApiEarningsOrderBreakdown;
+}) {
+  const orderGross = roundToThousandVnd(order.grossFee);
+  const orderFee = roundToThousandVnd(order.platformFee ?? orderGross * 0.15);
+  const orderNet = orderGross - orderFee;
+  const codAmount = roundToThousandVnd(order.codAmount);
+
+  return (
+    <View style={styles.orderBreakdownCard}>
+      <View style={styles.orderItemHeader}>
+        <View style={styles.orderCodeBadge}>
+          <Text style={styles.orderCodeText}>{order.code}</Text>
+        </View>
+        <View style={styles.orderTimeWrap}>
+          <Clock size={12} color="#64748B" style={{ marginRight: 4 }} />
+          <Text style={styles.orderTimeText}>{formatDateTime(order.completedAt)}</Text>
+        </View>
+      </View>
+
+      <View style={styles.orderAddressRow}>
+        <MapPin size={13} color="#64748B" style={{ marginRight: 4, marginTop: 2 }} />
+        <Text style={styles.orderAddressText} numberOfLines={2}>
+          {order.deliveryAddress}
+        </Text>
+      </View>
+
+      <View style={styles.orderTagsRow}>
+        <View style={styles.orderTag}>
+          <Text style={styles.orderTagText}>Khối lượng: {order.weightKg} kg</Text>
+        </View>
+        {codAmount > 0 && (
+          <View style={[styles.orderTag, styles.orderTagCod]}>
+            <Banknote size={11} color="#6366F1" style={{ marginRight: 3 }} />
+            <Text style={styles.orderTagCodText}>COD: ₫{codAmount.toLocaleString('vi-VN')}</Text>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.orderFinBar}>
+        <View style={styles.orderFinCol}>
+          <Text style={styles.orderFinLabel}>Cước gốc</Text>
+          <Text style={styles.orderFinGross}>+{orderGross.toLocaleString('vi-VN')} ₫</Text>
+        </View>
+        <Text style={styles.orderFinOperator}>-</Text>
+        <View style={styles.orderFinCol}>
+          <Text style={styles.orderFinLabel}>Chiết khấu -15%</Text>
+          <Text style={styles.orderFinFee}>-{orderFee.toLocaleString('vi-VN')} ₫</Text>
+        </View>
+        <Text style={styles.orderFinOperator}>=</Text>
+        <View style={styles.orderFinCol}>
+          <Text style={styles.orderFinLabel}>Thực nhận +85%</Text>
+          <Text style={styles.orderFinNet}>+{orderNet.toLocaleString('vi-VN')} ₫</Text>
+        </View>
+      </View>
+    </View>
+  );
+});
+
+// ─── Memoized Shift History Card ─────────────────────────────────────────────
+const ShiftHistoryCard = React.memo(function ShiftHistoryCard({
+  item,
+}: {
+  item: ApiShiftHistoryItem;
+}) {
+  const isDiff = item.codDifference !== 0;
+  const isClosed = item.status === 'CLOSED' || (item.status as string) === 'RECONCILED';
+  const isPending = item.status === 'PENDING_SETTLEMENT';
+
+  return (
+    <View
+      style={[
+        styles.financialCard,
+        isClosed ? styles.accentGreen : isPending ? styles.accentAmber : styles.accentBlue,
+      ]}
+    >
+      <View style={styles.finHeaderRow}>
+        <View style={styles.finTimeWrap}>
+          <Calendar size={13} color="#64748B" style={{ marginRight: 5 }} />
+          <Text style={styles.finTimeText}>{formatDateTime(item.startTime)}</Text>
+        </View>
+        <ShiftBadge status={item.status} label={item.statusLabel} />
+      </View>
+
+      <Text style={styles.finEndTimeText}>Đóng ca: {formatDateTime(item.endTime)}</Text>
+
+      <View style={styles.finGrid}>
+        <View style={styles.finGridCol}>
+          <Text style={styles.finColLabel}>COD thu trong ca</Text>
+          <Text style={styles.finColValGreen}>₫{item.codCollected.toLocaleString('vi-VN')}</Text>
+        </View>
+        <View style={styles.finGridDivider} />
+        <View style={styles.finGridCol}>
+          <Text style={styles.finColLabel}>Đã nộp bưu cục</Text>
+          <Text style={styles.finColVal}>₫{item.codSubmitted.toLocaleString('vi-VN')}</Text>
+        </View>
+      </View>
+
+      <View style={styles.finBottomRow}>
+        <Text style={styles.finStartingCashText}>
+          Ứng đầu ca: ₫{item.startingCashCod.toLocaleString('vi-VN')}
+        </Text>
+        {isDiff && (
+          <Text style={styles.finDiffText}>
+            Chênh lệch: {item.codDifference > 0 ? '+' : ''}₫
+            {item.codDifference.toLocaleString('vi-VN')}
+          </Text>
+        )}
+      </View>
+
+      {item.reconciledAt && (
+        <View style={styles.finReconciledWrap}>
+          <CheckCircle2 size={12} color="#059669" style={{ marginRight: 4 }} />
+          <Text style={styles.finReconciledText}>
+            Đã đối soát vào {formatDateTime(item.reconciledAt)}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+});
 
 // ─── Toast Type ───────────────────────────────────────────────────────────────
 interface InAppToast {
@@ -480,6 +612,30 @@ export const AccountScreen = () => {
   const monthlyOrders = accountData?.metrics.monthlyDeliveredOrders ?? 0;
   const monthlyRate = accountData?.metrics.monthlySuccessRate ?? 100;
 
+  // Memoize period earnings calculations so unrelated renders do not recompute arrays
+  const todayEarningsSummary = useMemo(
+    () => computePeriodEarnings(earningsData, 'day'),
+    [earningsData],
+  );
+  const activePeriodEarnings = useMemo(
+    () => computePeriodEarnings(earningsData, selectedPeriod),
+    [earningsData, selectedPeriod],
+  );
+
+  const renderEarningsOrderItem = useCallback(
+    ({ item }: { item: ApiEarningsOrderBreakdown }) => <EarningsOrderCard order={item} />,
+    [],
+  );
+  const extractEarningsOrderKey = useCallback(
+    (order: ApiEarningsOrderBreakdown, index: number) => `${order.id || order.code}-${index}`,
+    [],
+  );
+  const renderShiftHistoryItem = useCallback(
+    ({ item }: { item: ApiShiftHistoryItem }) => <ShiftHistoryCard item={item} />,
+    [],
+  );
+  const extractShiftKey = useCallback((item: ApiShiftHistoryItem) => item.id, []);
+
   return (
     <SafeAreaView style={COMMON_STYLES.container} edges={['top']}>
       {/* ─── Floating In-App Toast Banner ─── */}
@@ -601,7 +757,7 @@ export const AccountScreen = () => {
                 </View>
               </View>
               <Text style={styles.earningsHighlightValue}>
-                ₫{roundToThousand(earningsData?.day?.netEarnings ?? 0).toLocaleString('vi-VN')}
+                ₫{todayEarningsSummary.netEarnings.toLocaleString('vi-VN')}
               </Text>
               <Text style={styles.earningsHighlightSub}>
                 Xem theo Ngày / Tuần / Tháng ›
@@ -854,183 +1010,115 @@ export const AccountScreen = () => {
                 <Text style={styles.modalLoadingText}>Đang tính toán thu nhập & chiết khấu...</Text>
               </View>
             ) : (
-              <ScrollView
+              <FlatList
+                data={activePeriodEarnings.ordersBreakdown}
+                keyExtractor={extractEarningsOrderKey}
+                renderItem={renderEarningsOrderItem}
+                initialNumToRender={10}
+                maxToRenderPerBatch={10}
+                windowSize={5}
+                removeClippedSubviews={true}
                 style={{ flex: 1, width: '100%' }}
                 contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 36, flexGrow: 1 }}
                 showsVerticalScrollIndicator={true}
                 nestedScrollEnabled={true}
-              >
-                {(() => {
-                  const activePeriod = earningsData ? earningsData[selectedPeriod] : null;
-                  const gross = roundToThousand(activePeriod?.grossEarnings ?? 0);
-                  const fee = roundToThousand(activePeriod?.platformFee ?? gross * 0.15);
-                  const net = gross - fee;
-                  const count = activePeriod?.deliveredOrdersCount ?? 0;
-                  const orders = activePeriod?.ordersBreakdown ?? [];
-                  const periodLabel =
-                    selectedPeriod === 'day'
-                      ? 'Hôm nay'
-                      : selectedPeriod === 'week'
-                      ? 'Theo Tuần'
-                      : 'Theo Tháng';
-
-                  return (
-                    <>
-                      {/* Phần 1 – Thẻ Tổng Thu Nhập Thực Nhận (85%) */}
-                      <View style={styles.earningsHeroCard}>
-                        <View style={styles.earningsHeroTop}>
-                          <View style={styles.earningsHeroBadge}>
-                            <Sparkles color="#059669" size={13} style={{ marginRight: 4 }} />
-                            <Text style={styles.earningsHeroBadgeText}>{periodLabel}</Text>
-                          </View>
-                          <View style={styles.ordersCountBadge}>
-                            <CheckCircle2 color="#047857" size={12} style={{ marginRight: 4 }} />
-                            <Text style={styles.ordersCountBadgeText}>{count} đơn đã giao</Text>
-                          </View>
+                ListHeaderComponent={
+                  <>
+                    {/* Phần 1 – Thẻ Tổng Thu Nhập Thực Nhận (85%) */}
+                    <View style={styles.earningsHeroCard}>
+                      <View style={styles.earningsHeroTop}>
+                        <View style={styles.earningsHeroBadge}>
+                          <Sparkles color="#059669" size={13} style={{ marginRight: 4 }} />
+                          <Text style={styles.earningsHeroBadgeText}>
+                            {selectedPeriod === 'day'
+                              ? 'Hôm nay'
+                              : selectedPeriod === 'week'
+                                ? 'Theo Tuần'
+                                : 'Theo Tháng'}
+                          </Text>
                         </View>
-                        <Text style={styles.earningsHeroLabel}>
-                          Tổng thu nhập thực nhận (85%)
-                        </Text>
-                        <Text style={styles.earningsHeroAmount}>
-                          +{net.toLocaleString('vi-VN')} ₫
-                        </Text>
-                      </View>
-
-                      {/* Phần 2 – Khung Công thức Bóc tách Chiết khấu */}
-                      <View style={styles.transparentBreakdownCard}>
-                        <View style={styles.breakdownHeaderRow}>
-                          <Text style={styles.breakdownCardTitle}>Bóc tách doanh thu & Chiết khấu</Text>
-                          <Text style={styles.breakdownCardRate}>Tỷ lệ 85% / 15%</Text>
-                        </View>
-
-                        {/* Dòng 1: Tổng cước vận chuyển (100%) */}
-                        <View style={styles.breakdownRow}>
-                          <View style={styles.breakdownLabelRow}>
-                            <View style={[styles.breakdownDot, { backgroundColor: '#3B82F6' }]} />
-                            <Text style={styles.breakdownLabel}>Tổng cước vận chuyển (100%)</Text>
-                          </View>
-                          <Text style={styles.breakdownValGross}>+{gross.toLocaleString('vi-VN')} ₫</Text>
-                        </View>
-
-                        {/* Dòng 2: Trừ chiết khấu nền tảng SmartExpress (15%) */}
-                        <View style={styles.breakdownRow}>
-                          <View style={styles.breakdownLabelRow}>
-                            <View style={[styles.breakdownDot, { backgroundColor: '#EF4444' }]} />
-                            <Text style={styles.breakdownLabel}>Trừ chiết khấu nền tảng SmartExpress (15%)</Text>
-                          </View>
-                          <Text style={styles.breakdownValFee}>-{fee.toLocaleString('vi-VN')} ₫</Text>
-                        </View>
-
-                        {/* Dashed line */}
-                        <View style={styles.breakdownDivider} />
-
-                        {/* Dòng 3: Thu nhập ròng thực nhận (= Tổng cước - 15% CK) */}
-                        <View style={styles.breakdownRow}>
-                          <View style={styles.breakdownLabelRow}>
-                            <View style={[styles.breakdownDot, { backgroundColor: '#059669' }]} />
-                            <Text style={styles.breakdownLabelBold}>Thu nhập ròng thực nhận (= Tổng cước - 15% CK)</Text>
-                          </View>
-                          <Text style={styles.breakdownValNet}>={net.toLocaleString('vi-VN')} ₫</Text>
-                        </View>
-
-                        {/* Ghi chú nhỏ bên dưới: Công thức */}
-                        <View style={styles.formulaNoteBox}>
-                          <Text style={styles.formulaNoteText}>
-                            * Công thức: Thu nhập thực nhận = 85% × Tổng cước phí vận chuyển của các đơn đã giao thành công
+                        <View style={styles.ordersCountBadge}>
+                          <CheckCircle2 color="#047857" size={12} style={{ marginRight: 4 }} />
+                          <Text style={styles.ordersCountBadgeText}>
+                            {activePeriodEarnings.deliveredOrdersCount} đơn đã giao
                           </Text>
                         </View>
                       </View>
+                      <Text style={styles.earningsHeroLabel}>Tổng thu nhập thực nhận (85%)</Text>
+                      <Text style={styles.earningsHeroAmount}>
+                        +{activePeriodEarnings.netEarnings.toLocaleString('vi-VN')} ₫
+                      </Text>
+                    </View>
 
-                      {/* Phần 3 – Danh sách chi tiết từng đơn hàng trong kỳ (ordersBreakdown) */}
-                      <View style={styles.ordersSectionHeader}>
-                        <Text style={styles.ordersSectionTitle}>
-                          Danh sách đơn hàng trong kỳ ({orders.length})
-                        </Text>
-                        <Text style={styles.ordersSectionSubtitle}>Thực nhận = 85% cước phí</Text>
+                    {/* Phần 2 – Khung Công thức Bóc tách Chiết khấu */}
+                    <View style={styles.transparentBreakdownCard}>
+                      <View style={styles.breakdownHeaderRow}>
+                        <Text style={styles.breakdownCardTitle}>Bóc tách doanh thu & Chiết khấu</Text>
+                        <Text style={styles.breakdownCardRate}>Tỷ lệ 85% / 15%</Text>
                       </View>
 
-                      {orders.length === 0 ? (
-                        <View style={styles.emptyWrap}>
-                          <Package color={COLORS.inactive} size={44} style={{ marginBottom: 10 }} />
-                          <Text style={styles.emptyTitle}>Chưa có đơn hoàn thành trong kỳ này</Text>
-                          <Text style={styles.emptyDesc}>
-                            Các đơn hàng giao thành công trong khoảng thời gian này sẽ được liệt kê tại đây.
+                      <View style={styles.breakdownRow}>
+                        <View style={styles.breakdownLabelRow}>
+                          <View style={[styles.breakdownDot, { backgroundColor: '#3B82F6' }]} />
+                          <Text style={styles.breakdownLabel}>Tổng cước vận chuyển (100%)</Text>
+                        </View>
+                        <Text style={styles.breakdownValGross}>
+                          +{activePeriodEarnings.grossEarnings.toLocaleString('vi-VN')} ₫
+                        </Text>
+                      </View>
+
+                      <View style={styles.breakdownRow}>
+                        <View style={styles.breakdownLabelRow}>
+                          <View style={[styles.breakdownDot, { backgroundColor: '#EF4444' }]} />
+                          <Text style={styles.breakdownLabel}>
+                            Trừ chiết khấu nền tảng SmartExpress (15%)
                           </Text>
                         </View>
-                      ) : (
-                        orders.map((order) => {
-                          const orderGross = roundToThousand(order.grossFee);
-                          const orderFee = roundToThousand(order.platformFee ?? orderGross * 0.15);
-                          const orderNet = orderGross - orderFee;
-                          const codAmount = roundToThousand(order.codAmount);
+                        <Text style={styles.breakdownValFee}>
+                          -{activePeriodEarnings.platformFee.toLocaleString('vi-VN')} ₫
+                        </Text>
+                      </View>
 
-                          return (
-                            <View key={order.id} style={styles.orderBreakdownCard}>
-                              {/* Header: Code & Completed Time */}
-                              <View style={styles.orderItemHeader}>
-                                <View style={styles.orderCodeBadge}>
-                                  <Text style={styles.orderCodeText}>{order.code}</Text>
-                                </View>
-                                <View style={styles.orderTimeWrap}>
-                                  <Clock size={12} color="#64748B" style={{ marginRight: 4 }} />
-                                  <Text style={styles.orderTimeText}>{formatDateTime(order.completedAt)}</Text>
-                                </View>
-                              </View>
+                      <View style={styles.breakdownDivider} />
 
-                              {/* Address */}
-                              <View style={styles.orderAddressRow}>
-                                <MapPin size={13} color="#64748B" style={{ marginRight: 4, marginTop: 2 }} />
-                                <Text style={styles.orderAddressText} numberOfLines={2}>
-                                  {order.deliveryAddress}
-                                </Text>
-                              </View>
+                      <View style={styles.breakdownRow}>
+                        <View style={styles.breakdownLabelRow}>
+                          <View style={[styles.breakdownDot, { backgroundColor: '#059669' }]} />
+                          <Text style={styles.breakdownLabelBold}>
+                            Thu nhập ròng thực nhận (= Tổng cước - 15% CK)
+                          </Text>
+                        </View>
+                        <Text style={styles.breakdownValNet}>
+                          ={activePeriodEarnings.netEarnings.toLocaleString('vi-VN')} ₫
+                        </Text>
+                      </View>
 
-                              {/* Meta Tags: Weight & COD */}
-                              <View style={styles.orderTagsRow}>
-                                <View style={styles.orderTag}>
-                                  <Text style={styles.orderTagText}>Khối lượng: {order.weightKg} kg</Text>
-                                </View>
-                                {codAmount > 0 && (
-                                  <View style={[styles.orderTag, styles.orderTagCod]}>
-                                    <Banknote size={11} color="#6366F1" style={{ marginRight: 3 }} />
-                                    <Text style={styles.orderTagCodText}>
-                                      COD: ₫{codAmount.toLocaleString('vi-VN')}
-                                    </Text>
-                                  </View>
-                                )}
-                              </View>
+                      <View style={styles.formulaNoteBox}>
+                        <Text style={styles.formulaNoteText}>
+                          * Công thức: Thu nhập thực nhận = 85% × Tổng cước phí vận chuyển của các đơn đã giao thành công
+                        </Text>
+                      </View>
+                    </View>
 
-                              {/* Financial breakdown pill bar */}
-                              <View style={styles.orderFinBar}>
-                                <View style={styles.orderFinCol}>
-                                  <Text style={styles.orderFinLabel}>Cước gốc</Text>
-                                  <Text style={styles.orderFinGross}>
-                                    +{orderGross.toLocaleString('vi-VN')} ₫
-                                  </Text>
-                                </View>
-                                <Text style={styles.orderFinOperator}>-</Text>
-                                <View style={styles.orderFinCol}>
-                                  <Text style={styles.orderFinLabel}>Chiết khấu -15%</Text>
-                                  <Text style={styles.orderFinFee}>
-                                    -{orderFee.toLocaleString('vi-VN')} ₫
-                                  </Text>
-                                </View>
-                                <Text style={styles.orderFinOperator}>=</Text>
-                                <View style={styles.orderFinCol}>
-                                  <Text style={styles.orderFinLabel}>Thực nhận +85%</Text>
-                                  <Text style={styles.orderFinNet}>
-                                    +{orderNet.toLocaleString('vi-VN')} ₫
-                                  </Text>
-                                </View>
-                              </View>
-                            </View>
-                          );
-                        })
-                      )}
-                    </>
-                  );
-                })()}
-              </ScrollView>
+                    {/* Phần 3 – Tiêu đề danh sách đơn hàng */}
+                    <View style={styles.ordersSectionHeader}>
+                      <Text style={styles.ordersSectionTitle}>
+                        Danh sách đơn hàng trong kỳ ({activePeriodEarnings.ordersBreakdown.length})
+                      </Text>
+                      <Text style={styles.ordersSectionSubtitle}>Thực nhận = 85% cước phí</Text>
+                    </View>
+                  </>
+                }
+                ListEmptyComponent={
+                  <View style={styles.emptyWrap}>
+                    <Package color={COLORS.inactive} size={44} style={{ marginBottom: 10 }} />
+                    <Text style={styles.emptyTitle}>Chưa có đơn hoàn thành trong kỳ này</Text>
+                    <Text style={styles.emptyDesc}>
+                      Các đơn hàng giao thành công trong khoảng thời gian này sẽ được liệt kê tại đây.
+                    </Text>
+                  </View>
+                }
+              />
             )}
           </View>
         </View>
@@ -1097,78 +1185,16 @@ export const AccountScreen = () => {
             ) : (
               <FlatList
                 data={shiftHistory}
-                keyExtractor={(item) => item.id}
+                keyExtractor={extractShiftKey}
+                renderItem={renderShiftHistoryItem}
+                initialNumToRender={10}
+                maxToRenderPerBatch={10}
+                windowSize={5}
+                removeClippedSubviews={true}
                 style={{ flex: 1, width: '100%' }}
                 contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 36, flexGrow: 1 }}
                 showsVerticalScrollIndicator={true}
                 nestedScrollEnabled={true}
-                renderItem={({ item }) => {
-                  const isDiff = item.codDifference !== 0;
-                  const isClosed = item.status === 'CLOSED' || (item.status as string) === 'RECONCILED';
-                  const isPending = item.status === 'PENDING_SETTLEMENT';
-
-                  return (
-                    <View
-                      style={[
-                        styles.financialCard,
-                        isClosed
-                          ? styles.accentGreen
-                          : isPending
-                          ? styles.accentAmber
-                          : styles.accentBlue,
-                      ]}
-                    >
-                      <View style={styles.finHeaderRow}>
-                        <View style={styles.finTimeWrap}>
-                          <Calendar size={13} color="#64748B" style={{ marginRight: 5 }} />
-                          <Text style={styles.finTimeText}>{formatDateTime(item.startTime)}</Text>
-                        </View>
-                        <ShiftBadge status={item.status} label={item.statusLabel} />
-                      </View>
-
-                      <Text style={styles.finEndTimeText}>
-                        Đóng ca: {formatDateTime(item.endTime)}
-                      </Text>
-
-                      <View style={styles.finGrid}>
-                        <View style={styles.finGridCol}>
-                          <Text style={styles.finColLabel}>COD thu trong ca</Text>
-                          <Text style={styles.finColValGreen}>
-                            ₫{item.codCollected.toLocaleString('vi-VN')}
-                          </Text>
-                        </View>
-                        <View style={styles.finGridDivider} />
-                        <View style={styles.finGridCol}>
-                          <Text style={styles.finColLabel}>Đã nộp bưu cục</Text>
-                          <Text style={styles.finColVal}>
-                            ₫{item.codSubmitted.toLocaleString('vi-VN')}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.finBottomRow}>
-                        <Text style={styles.finStartingCashText}>
-                          Ứng đầu ca: ₫{item.startingCashCod.toLocaleString('vi-VN')}
-                        </Text>
-                        {isDiff && (
-                          <Text style={styles.finDiffText}>
-                            Chênh lệch: {item.codDifference > 0 ? '+' : ''}₫
-                            {item.codDifference.toLocaleString('vi-VN')}
-                          </Text>
-                        )}
-                      </View>
-
-                      {item.reconciledAt && (
-                        <View style={styles.finReconciledWrap}>
-                          <CheckCircle2 size={12} color="#059669" style={{ marginRight: 4 }} />
-                          <Text style={styles.finReconciledText}>
-                            Đã đối soát vào {formatDateTime(item.reconciledAt)}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  );
-                }}
               />
             )}
           </View>
@@ -1689,15 +1715,15 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   avatarWrap: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: '#1E293B',
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    backgroundColor: '#0F172A',
     justifyContent: 'center',
     alignItems: 'center',
   },
   driverName: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
     color: COLORS.textPrimary,
     marginBottom: 2,
@@ -1706,7 +1732,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: COLORS.textSecondary,
     marginBottom: 6,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
+    fontVariant: ['tabular-nums'],
   },
   statusBadgeRow: {
     flexDirection: 'row',
@@ -1717,7 +1744,9 @@ const styles = StyleSheet.create({
   activePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#D1FAE5',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -1725,21 +1754,23 @@ const styles = StyleSheet.create({
   activePillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#065F46',
+    color: '#059669',
   },
   depotPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
-    maxWidth: 180,
+    maxWidth: 185,
   },
   depotPillText: {
     fontSize: 11,
     fontWeight: '600',
-    color: COLORS.primary,
+    color: COLORS.textPrimary,
   },
   divider: {
     height: 1,
@@ -1753,6 +1784,7 @@ const styles = StyleSheet.create({
   contactText: {
     fontSize: 13,
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   snapshotHeader: {
     flexDirection: 'row',
@@ -1761,46 +1793,63 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   shiftBadge: {
-    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 20,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  shiftBadgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   shiftBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
   },
   codHighlight: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
+    backgroundColor: '#F8FAFC',
     padding: 14,
-    borderRadius: SIZES.radius_md,
-    marginBottom: 14,
+    borderRadius: 8,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#E2E8F0',
+    borderLeftWidth: 3,
+    borderLeftColor: '#D92D20',
   },
   codLabel: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontWeight: '600',
     marginBottom: 4,
   },
   codValue: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '800',
-    color: '#1A1D1F',
-    letterSpacing: -0.5,
+    color: '#0F172A',
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
   },
   startingCashNote: {
     fontSize: 12,
-    color: '#B45309',
+    color: '#D97706',
     marginTop: 4,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   metricsGrid: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
   },
   metricCard: {
     flex: 1,
@@ -1809,9 +1858,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   metricValue: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   metricLabel: {
     fontSize: 11,
@@ -1826,13 +1876,16 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    minHeight: 52,
+    paddingVertical: 11,
   },
   actionIconWrap: {
     width: 36,
     height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.background,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1846,10 +1899,11 @@ const styles = StyleSheet.create({
   actionSubtitle: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   rowDivider: {
     height: 1,
-    backgroundColor: COLORS.border,
+    backgroundColor: '#F1F5F9',
   },
   footer: {
     alignItems: 'center',
@@ -1859,18 +1913,21 @@ const styles = StyleSheet.create({
   appVersion: {
     fontSize: 12,
     color: COLORS.inactive,
+    fontVariant: ['tabular-nums'],
   },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
+    minHeight: 48,
     paddingHorizontal: 28,
-    borderRadius: SIZES.radius_md,
-    borderWidth: 1.5,
-    borderColor: COLORS.danger,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
   },
   logoutText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: COLORS.danger,
   },
@@ -1882,39 +1939,39 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-    elevation: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 2,
     zIndex: 99999,
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   toastSuccess: {
-    borderColor: '#10B981',
+    borderColor: '#A7F3D0',
   },
   toastError: {
-    borderColor: '#EF4444',
+    borderColor: '#FECACA',
   },
   toastWarning: {
-    borderColor: '#F59E0B',
+    borderColor: '#FDE68A',
   },
   toastIconBox: {
-    marginRight: 12,
+    marginRight: 10,
   },
   toastTitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#0F172A',
   },
   toastMessage: {
     fontSize: 12,
-    color: '#64748B',
+    color: '#475569',
     marginTop: 2,
   },
 
@@ -1929,61 +1986,63 @@ const styles = StyleSheet.create({
   confirmCard: {
     width: '100%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 24,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 20,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
-    elevation: 12,
+    elevation: 3,
   },
   confirmIconWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FEE2E2',
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   confirmTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 17,
+    fontWeight: '700',
     color: '#0F172A',
-    marginBottom: 8,
+    marginBottom: 6,
     textAlign: 'center',
   },
   confirmDesc: {
     fontSize: 13,
-    color: '#64748B',
+    color: '#475569',
     textAlign: 'center',
     lineHeight: 19,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   confirmActionsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
     width: '100%',
   },
   confirmCancelBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: '#F1F5F9',
+    minHeight: 48,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
   confirmCancelText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#475569',
   },
   confirmAcceptBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: '#EF4444',
+    minHeight: 48,
+    borderRadius: 8,
+    backgroundColor: '#DC2626',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2004,16 +2063,14 @@ const styles = StyleSheet.create({
   },
   sheetCard: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    borderTopWidth: 1,
+    borderColor: '#E2E8F0',
     width: '100%',
     maxHeight: '88%',
     paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 20,
+    elevation: 4,
   },
   sheetCardLarge: {
     height: '82%',
@@ -2026,9 +2083,9 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   dragHandle: {
-    width: 44,
-    height: 5,
-    borderRadius: 999,
+    width: 40,
+    height: 4,
+    borderRadius: 2,
     backgroundColor: '#CBD5E1',
     alignSelf: 'center',
     marginTop: 10,
@@ -2041,7 +2098,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: '#E2E8F0',
   },
   sheetHeaderLeft: {
     flexDirection: 'row',
@@ -2050,36 +2107,42 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   sheetIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
   },
   sheetTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: '#0F172A',
   },
   sheetSubtitle: {
     fontSize: 12,
-    color: '#64748B',
+    color: '#475569',
     marginTop: 2,
   },
   sheetHeaderActionBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FEF2F2',
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
   sheetCloseBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#F1F5F9',
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2114,26 +2177,22 @@ const styles = StyleSheet.create({
   // ─── Modal 1 Financial Cards ───────────────────────────────────────────────
   financialCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     padding: 14,
-    marginBottom: 12,
-    borderLeftWidth: 4.5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    marginBottom: 10,
+    borderLeftWidth: 3,
+    elevation: 1,
   },
   accentGreen: {
-    borderLeftColor: '#10B981',
+    borderLeftColor: '#059669',
   },
   accentAmber: {
-    borderLeftColor: '#F59E0B',
+    borderLeftColor: '#D97706',
   },
   accentBlue: {
-    borderLeftColor: '#3B82F6',
+    borderLeftColor: '#2563EB',
   },
   finHeaderRow: {
     flexDirection: 'row',
@@ -2149,16 +2208,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#0F172A',
+    fontVariant: ['tabular-nums'],
   },
   finEndTimeText: {
     fontSize: 11,
     color: '#64748B',
     marginBottom: 10,
+    fontVariant: ['tabular-nums'],
   },
   finGrid: {
     flexDirection: 'row',
     backgroundColor: '#F8FAFC',
-    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
     padding: 10,
     alignItems: 'center',
     marginVertical: 4,
@@ -2181,11 +2244,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: '#059669',
+    fontVariant: ['tabular-nums'],
   },
   finColVal: {
     fontSize: 14,
     fontWeight: '700',
     color: '#0F172A',
+    fontVariant: ['tabular-nums'],
   },
   finBottomRow: {
     flexDirection: 'row',
@@ -2196,11 +2261,13 @@ const styles = StyleSheet.create({
   finStartingCashText: {
     fontSize: 11,
     color: '#64748B',
+    fontVariant: ['tabular-nums'],
   },
   finDiffText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#EF4444',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
   },
   finReconciledWrap: {
     flexDirection: 'row',
@@ -2214,15 +2281,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#059669',
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
   // ─── Modal 2 Depot & Zones ─────────────────────────────────────────────────
   modalInfoCard: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     padding: 16,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    marginTop: 12,
   },
   modalCardHeader: {
     flexDirection: 'row',
@@ -2236,19 +2305,19 @@ const styles = StyleSheet.create({
   },
   modalCardDesc: {
     fontSize: 13,
-    color: '#64748B',
+    color: '#475569',
     lineHeight: 18,
     marginBottom: 12,
   },
   depotDetailName: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16,
+    fontWeight: '700',
     color: '#0F172A',
     marginBottom: 4,
   },
   depotDetailAddress: {
     fontSize: 13,
-    color: '#64748B',
+    color: '#475569',
     lineHeight: 18,
     marginBottom: 14,
   },
@@ -2259,38 +2328,33 @@ const styles = StyleSheet.create({
   },
   depotCallBtn: {
     flex: 1,
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
+    backgroundColor: '#0F172A',
+    borderRadius: 8,
   },
   depotCallBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
   },
   depotMapBtn: {
     flex: 1,
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FEF2F2',
-    borderWidth: 1.2,
+    borderWidth: 1,
     borderColor: '#FECACA',
-    borderRadius: 14,
+    borderRadius: 8,
   },
   depotMapBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
-    color: '#DC2626',
+    color: '#D92D20',
   },
   noZonesText: {
     fontSize: 13,
@@ -2308,31 +2372,31 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
   },
   zoneChipText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
-    color: '#DC2626',
+    color: '#D92D20',
   },
 
   // ─── Modal 3 Notification Settings ─────────────────────────────────────────
   settingCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
     padding: 14,
-    marginBottom: 12,
+    marginTop: 10,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
   },
   settingIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -2345,19 +2409,19 @@ const styles = StyleSheet.create({
   },
   settingDesc: {
     fontSize: 12,
-    color: '#64748B',
+    color: '#475569',
     lineHeight: 16,
   },
   testVibrateBtn: {
-    height: 46,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FEF3C7',
+    backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: '#FDE68A',
-    borderRadius: 14,
-    marginTop: 8,
+    borderRadius: 8,
+    marginTop: 12,
   },
   testVibrateText: {
     fontSize: 13,
@@ -2374,7 +2438,7 @@ const styles = StyleSheet.create({
 
   // ─── Modal 4 Change Password ───────────────────────────────────────────────
   formGroup: {
-    marginBottom: 16,
+    marginTop: 14,
   },
   formLabel: {
     fontSize: 13,
@@ -2383,16 +2447,16 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   passwordInputWrap: {
-    height: 50,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
   },
   inputBoxFocused: {
-    borderColor: COLORS.primary,
+    borderColor: '#0F172A',
     backgroundColor: '#FFFFFF',
   },
   passwordInput: {
@@ -2405,20 +2469,15 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   submitPasswordBtn: {
-    height: 52,
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
+    minHeight: 50,
+    backgroundColor: '#0F172A',
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 8,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
+    marginTop: 18,
   },
   submitPasswordText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
   },
@@ -2426,49 +2485,47 @@ const styles = StyleSheet.create({
   // ─── Modal 5 Support & Dispatcher Center ───────────────────────────────────
   supportContactNote: {
     fontSize: 12,
-    color: '#64748B',
+    color: '#475569',
     lineHeight: 17,
     marginBottom: 14,
   },
   supportCallPrimaryBtn: {
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
+    backgroundColor: '#0F172A',
+    borderRadius: 8,
   },
   supportCallPrimaryText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   supportScheduleText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#0284C7',
+    color: '#2563EB',
     marginBottom: 8,
+    fontVariant: ['tabular-nums'],
   },
   supportCallSecondaryBtn: {
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#BAE6FD',
-    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 8,
     marginTop: 6,
   },
   supportCallSecondaryText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0284C7',
+    color: '#2563EB',
+    fontVariant: ['tabular-nums'],
   },
   emergencyItem: {
     fontSize: 12,
@@ -2482,12 +2539,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#ECFDF5',
-    borderRadius: SIZES.radius_md,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#A7F3D0',
     padding: 14,
-    marginTop: 10,
-    marginBottom: SIZES.padding_sm,
+    marginBottom: 10,
   },
   earningsHighlightLabel: {
     fontSize: 12,
@@ -2496,23 +2552,25 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   commissionBadgeSmall: {
-    backgroundColor: '#DEF7EC',
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: '#6EE7B7',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
   },
   commissionBadgeSmallText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#047857',
+    color: '#059669',
+    fontVariant: ['tabular-nums'],
   },
   earningsHighlightValue: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#047857',
+    color: '#059669',
     marginVertical: 2,
+    fontVariant: ['tabular-nums'],
   },
   earningsHighlightSub: {
     fontSize: 11,
@@ -2520,10 +2578,12 @@ const styles = StyleSheet.create({
     color: '#059669',
   },
   earningsHighlightIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#D1FAE5',
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2532,26 +2592,26 @@ const styles = StyleSheet.create({
   segmentedContainer: {
     flexDirection: 'row',
     backgroundColor: '#F1F5F9',
-    borderRadius: 12,
-    padding: 4,
+    borderRadius: 8,
+    padding: 3,
     marginHorizontal: 18,
     marginTop: 12,
-    marginBottom: 4,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   segmentedTab: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 8,
+    minHeight: 38,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentedTabActive: {
     backgroundColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 1,
   },
   segmentedTabText: {
     fontSize: 13,
@@ -2559,23 +2619,19 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   segmentedTabTextActive: {
-    color: '#047857',
+    color: '#0F172A',
     fontWeight: '700',
   },
 
   // ── Hero Summary Card in Earnings Modal ──
   earningsHeroCard: {
-    backgroundColor: '#F0FDF4',
-    borderRadius: 16,
-    padding: 18,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 10,
+    padding: 16,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
-    marginBottom: 14,
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#A7F3D0',
+    marginBottom: 12,
+    marginTop: 4,
   },
   earningsHeroTop: {
     flexDirection: 'row',
@@ -2586,56 +2642,56 @@ const styles = StyleSheet.create({
   earningsHeroBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   earningsHeroBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#15803D',
+    color: '#059669',
   },
   ordersCountBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#A7F3D0',
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   ordersCountBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#047857',
+    color: '#059669',
+    fontVariant: ['tabular-nums'],
   },
   earningsHeroLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#166534',
+    color: '#065F46',
     marginBottom: 4,
   },
   earningsHeroAmount: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: '800',
-    color: '#15803D',
-    letterSpacing: 0.3,
+    color: '#059669',
+    letterSpacing: -0.3,
+    fontVariant: ['tabular-nums'],
   },
 
   // ── Transparent Revenue Breakdown Card ──
   transparentBreakdownCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 10,
     padding: 16,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    marginBottom: 18,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
+    marginBottom: 16,
     elevation: 1,
   },
   breakdownHeaderRow: {
@@ -2647,16 +2703,19 @@ const styles = StyleSheet.create({
   breakdownCardTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#0F172A',
   },
   breakdownCardRate: {
     fontSize: 11,
     fontWeight: '700',
     color: '#059669',
     backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
+    fontVariant: ['tabular-nums'],
   },
   breakdownRow: {
     flexDirection: 'row',
@@ -2671,9 +2730,9 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   breakdownDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
     marginRight: 8,
   },
   breakdownLabel: {
@@ -2683,30 +2742,31 @@ const styles = StyleSheet.create({
   },
   breakdownLabelBold: {
     fontSize: 13,
-    color: '#065F46',
+    color: '#0F172A',
     fontWeight: '700',
   },
   breakdownValGross: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#0F172A',
+    fontVariant: ['tabular-nums'],
   },
   breakdownValFee: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#EF4444',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
   },
   breakdownDivider: {
     height: 1,
-    borderWidth: 0.7,
-    borderColor: '#CBD5E1',
-    borderStyle: 'dashed',
+    backgroundColor: '#E2E8F0',
     marginVertical: 6,
   },
   breakdownValNet: {
     fontSize: 15,
     fontWeight: '800',
     color: '#059669',
+    fontVariant: ['tabular-nums'],
   },
   formulaNoteBox: {
     marginTop: 10,
@@ -2717,7 +2777,6 @@ const styles = StyleSheet.create({
   formulaNoteText: {
     fontSize: 11,
     color: '#64748B',
-    fontStyle: 'italic',
     lineHeight: 16,
   },
 
@@ -2732,24 +2791,22 @@ const styles = StyleSheet.create({
   ordersSectionTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#0F172A',
+    fontVariant: ['tabular-nums'],
   },
   ordersSectionSubtitle: {
     fontSize: 11,
     fontWeight: '600',
     color: '#64748B',
+    fontVariant: ['tabular-nums'],
   },
   orderBreakdownCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 10,
     padding: 14,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     marginBottom: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
     elevation: 1,
   },
   orderItemHeader: {
@@ -2763,13 +2820,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
-    borderWidth: 0.8,
+    borderWidth: 1,
     borderColor: '#BFDBFE',
   },
   orderCodeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: '#2563EB',
+    fontVariant: ['tabular-nums'],
   },
   orderTimeWrap: {
     flexDirection: 'row',
@@ -2778,6 +2836,7 @@ const styles = StyleSheet.create({
   orderTimeText: {
     fontSize: 11,
     color: '#64748B',
+    fontVariant: ['tabular-nums'],
   },
   orderAddressRow: {
     flexDirection: 'row',
@@ -2786,7 +2845,7 @@ const styles = StyleSheet.create({
   },
   orderAddressText: {
     fontSize: 12,
-    color: '#334155',
+    color: '#475569',
     lineHeight: 17,
     flex: 1,
   },
@@ -2799,7 +2858,7 @@ const styles = StyleSheet.create({
   },
   orderTag: {
     backgroundColor: '#F8FAFC',
-    borderWidth: 0.8,
+    borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 6,
     paddingHorizontal: 7,
@@ -2807,28 +2866,30 @@ const styles = StyleSheet.create({
   },
   orderTagText: {
     fontSize: 11,
-    color: '#64748B',
+    color: '#475569',
     fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
   orderTagCod: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EEF2FF',
-    borderColor: '#C7D2FE',
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
   },
   orderTagCodText: {
     fontSize: 11,
-    color: '#4338CA',
+    color: '#2563EB',
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   orderFinBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#F8FAFC',
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: '#E2E8F0',
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -2844,7 +2905,8 @@ const styles = StyleSheet.create({
   orderFinGross: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#0F172A',
+    fontVariant: ['tabular-nums'],
   },
   orderFinOperator: {
     fontSize: 14,
@@ -2855,11 +2917,13 @@ const styles = StyleSheet.create({
   orderFinFee: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#EF4444',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
   },
   orderFinNet: {
     fontSize: 12,
     fontWeight: '800',
     color: '#059669',
+    fontVariant: ['tabular-nums'],
   },
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -95,7 +95,38 @@ export const TrackScreen = () => {
   
   const isActiveStopSelected = navParams?.selectedStopId != null;
 
-  const completedCount = stops.filter(s => s.status === 'COMPLETED').length;
+  const completedCount = useMemo(
+    () => stops.filter((s) => s.status === 'COMPLETED').length,
+    [stops],
+  );
+
+  const mapStops = useMemo(
+    () =>
+      stops.map((s) => ({
+        id: s.id,
+        lat: s.order.lat,
+        lng: s.order.lng,
+        stopNumber: s.sequence_no,
+        status: s.status,
+      })),
+    [stops],
+  );
+
+  const activeMapStops = useMemo(
+    () =>
+      activeStop
+        ? [
+            {
+              id: activeStop.id,
+              lat: Number(activeStop.order.lat),
+              lng: Number(activeStop.order.lng),
+              stopNumber: activeStop.sequence_no,
+              status: activeStop.status,
+            },
+          ]
+        : [],
+    [activeStop],
+  );
 
   const remainingKm = route
     ? (route.total_distance_km - (route.total_distance_km * (completedCount / Math.max(stops.length, 1)))).toFixed(1)
@@ -248,13 +279,7 @@ export const TrackScreen = () => {
           latitude={driverCoord?.latitude || Number(activeStop?.order?.lat) || 10.8222}
           longitude={driverCoord?.longitude || Number(activeStop?.order?.lng) || 106.6875}
           driverCoords={driverCoord}
-          stops={activeStop ? [{
-            id: activeStop.id,
-            lat: Number(activeStop.order.lat),
-            lng: Number(activeStop.order.lng),
-            stopNumber: activeStop.sequence_no,
-            status: activeStop.status,
-          }] : []}
+          stops={activeMapStops}
           routePolyline={[]}
           navPolyline={navCoords}
           zoom={18}
@@ -442,13 +467,7 @@ export const TrackScreen = () => {
             latitude={driverCoord?.latitude || Number(stops[0]?.order?.lat) || 10.8222}
             longitude={driverCoord?.longitude || Number(stops[0]?.order?.lng) || 106.6875}
             driverCoords={driverCoord}
-            stops={stops.map((s) => ({
-              id: s.id,
-              lat: s.order.lat,
-              lng: s.order.lng,
-              stopNumber: s.sequence_no,
-              status: s.status,
-            }))}
+            stops={mapStops}
             routePolyline={polylineCoords}
             navPolyline={navCoords}
             isNavigating={false}
@@ -590,15 +609,17 @@ const styles = StyleSheet.create({
   locateBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
-    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    gap: 5,
   },
   locateText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 0.6,
   },
   gpsCard: {
     gap: 12,
@@ -607,31 +628,33 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#ECFDF5',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#A7F3D0',
   },
   gpsDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: COLORS.success,
   },
   gpsText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: COLORS.success,
   },
   gpsAccuracy: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   coordText: {
     fontSize: 11,
     color: COLORS.textSecondary,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontVariant: ['tabular-nums'],
     paddingHorizontal: 4,
   },
   routeStats: {
@@ -646,8 +669,9 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
     color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
     fontSize: 11,
@@ -655,7 +679,7 @@ const styles = StyleSheet.create({
   },
   statDivider: {
     width: 1,
-    height: 40,
+    height: 36,
     backgroundColor: COLORS.border,
   },
   mapHeader: {
@@ -664,10 +688,12 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   noRouteChip: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 6,
   },
   noRouteChipText: {
     fontSize: 11,
@@ -676,7 +702,9 @@ const styles = StyleSheet.create({
   },
   mapView: {
     height: 240,
-    borderRadius: SIZES.radius_md,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     overflow: 'hidden',
   },
   stopMarker: {
@@ -684,39 +712,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 2,
     borderColor: 'white',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 3,
+    elevation: 2,
   },
   stopMarkerText: {
     color: 'white',
     fontWeight: 'bold',
+    fontVariant: ['tabular-nums'],
   },
   driverMarker: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 3,
+    borderWidth: 2,
     borderColor: 'white',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 4,
-    elevation: 5,
+    elevation: 2,
   },
   driverMarkerText: {
     color: 'white',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: 'bold',
   },
   nextStopCard: {
-    borderLeftWidth: 4,
-    borderLeftColor: COLORS.primary,
+    borderLeftWidth: 3,
+    borderLeftColor: '#D92D20',
   },
   nextStopHeader: {
     flexDirection: 'row',
@@ -725,7 +746,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   nextStopBadge: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#0F172A',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -739,10 +760,11 @@ const styles = StyleSheet.create({
   nextStopCode: {
     fontSize: 13,
     color: COLORS.textSecondary,
-    fontWeight: '500',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   nextStopName: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '700',
     color: COLORS.textPrimary,
     marginBottom: 6,
@@ -763,22 +785,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 20,
+    borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#FECACA',
   },
   codChipText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.primary,
+    fontWeight: '700',
+    color: '#D92D20',
+    fontVariant: ['tabular-nums'],
   },
   allDoneCard: {
     alignItems: 'center',
     paddingVertical: 24,
   },
   allDoneText: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 15,
+    fontWeight: '700',
     color: COLORS.success,
   },
   cacheCard: {
@@ -799,32 +822,35 @@ const styles = StyleSheet.create({
   cacheDetail: {
     fontSize: 12,
     color: COLORS.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   syncBtn: {
-    padding: 8,
-    borderRadius: 10,
-    backgroundColor: '#FEF2F2',
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   navBanner: {
     flexDirection: 'row',
-    backgroundColor: '#1E3A8A',
-    padding: 16,
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
+    backgroundColor: '#0F172A',
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#1E293B',
+    elevation: 2,
     marginBottom: 8,
   },
   navBannerTitle: {
     color: '#FFF',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   navBannerAddress: {
-    color: '#BFDBFE',
+    color: '#94A3B8',
     fontSize: 12,
     marginTop: 2,
   },
@@ -835,11 +861,13 @@ const styles = StyleSheet.create({
   },
   navBannerTime: {
     color: '#FFF',
-    fontSize: 18,
-    fontWeight: 'bold',
+    fontSize: 17,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   navBannerDist: {
-    color: '#93C5FD',
+    color: '#CBD5E1',
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
 });
