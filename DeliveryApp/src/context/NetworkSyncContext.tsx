@@ -67,14 +67,21 @@ export function NetworkSyncProvider({ children }: { children: React.ReactNode })
         } catch (err) {
           // Phân loại lỗi theo kiến trúc v2:
           if (isApiError(err)) {
-            // Lỗi 409 (đơn đã giao trước đó), 400 (dữ liệu không hợp lệ), 404 (không tìm thấy)
-            // -> Lỗi logic nghiệp vụ, retry cũng sẽ thất bại -> Dequeue và xóa ảnh
-            if (err.status === 409 || err.status === 400 || err.status === 404) {
+            // Chỉ HTTP 409 (đơn đã giao trước đó - idempotent) mới coi là đã xử lý thành công
+            if (err.status === 409) {
               await dequeue(action.id);
               if (action.payload?.photoUri) {
                 await deleteOfflinePhoto(action.payload.photoUri);
               }
-              success++; // Đánh dấu đã xử lý
+              success++;
+              continue;
+            }
+
+            // Lỗi nghiệp vụ 400/404: KHÔNG xóa ảnh POD và KHÔNG báo thành công; cách ly để tránh mất dữ liệu
+            if (err.status === 400 || err.status === 404) {
+              fail++;
+              await updateQueueItemError(action.id, err.message);
+              await markPermanentlyFailed(action.id);
               continue;
             }
           }

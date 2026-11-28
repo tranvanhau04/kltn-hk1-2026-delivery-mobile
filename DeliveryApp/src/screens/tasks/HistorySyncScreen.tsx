@@ -230,13 +230,21 @@ export const HistorySyncScreen = () => {
         successCount++;
       } catch (err) {
         if (isApiError(err)) {
-          if (err.status === 409 || err.status === 400 || err.status === 404) {
-            // Lỗi logic (đã xử lý trước đó, sai dữ liệu) -> dequeue và xóa ảnh
+          if (err.status === 409) {
+            // Idempotent: điểm dừng đã được xác nhận trước đó -> dọn hàng chờ và xóa ảnh
             await dequeue(action.id);
             if (action.payload?.photoUri) {
               await deleteOfflinePhoto(action.payload.photoUri);
             }
             successCount++;
+            continue;
+          }
+
+          if (err.status === 400 || err.status === 404) {
+            // Lỗi nghiệp vụ 400/404: KHÔNG xóa ảnh POD và KHÔNG tăng successCount -> cách ly để bảo toàn dữ liệu
+            failureCount++;
+            await updateQueueItemError(action.id, err.message);
+            await markPermanentlyFailed(action.id);
             continue;
           }
         }
