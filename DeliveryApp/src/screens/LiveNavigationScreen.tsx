@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { markStopArrivedApi } from '../lib/api';
 import { emitLocation } from '../lib/socketClient';
+import { OSMMapView } from '../components/OSMMapView';
 
 export interface LiveNavigationParams {
   destination: {
@@ -447,51 +448,69 @@ export const LiveNavigationScreen = () => {
     );
   };
 
+  const osmNavPolyline = useMemo<Array<[number, number]>>(
+    () => polylineCoords.map((p) => [p.latitude, p.longitude]),
+    [polylineCoords]
+  );
+
   return (
     <View style={styles.container}>
-      {/* 3D MAP VIEW */}
-      <MapView
-        ref={mapRef}
-        style={styles.map}
-        provider={PROVIDER_DEFAULT}
-        showsUserLocation={true}
-        showsMyLocationButton={false}
-        showsCompass={true}
-        showsScale={false}
-        showsBuildings={true}
-        pitchEnabled={true}
-        rotateEnabled={true}
-        initialCamera={{
-          center: destination,
-          pitch: 60,
-          heading: 0,
-          zoom: 18,
-          altitude: 100,
-        }}
-        onPanDrag={() => {
-          setFollowsUser(false);
-          followsUserRef.current = false;
-        }}
-      >
-        {/* Destination Marker */}
-        <Marker
-          coordinate={destination}
-          title={customerName}
-          description={address}
-          pinColor="#EF4444"
+      {/* MAP VIEW: OSM/Google WebView tiles on Android (no Google Maps API key crash), native MapView on iOS */}
+      {Platform.OS === 'android' ? (
+        <OSMMapView
+          style={styles.map}
+          latitude={currentLocation?.latitude ?? destination.latitude}
+          longitude={currentLocation?.longitude ?? destination.longitude}
+          zoom={17}
+          driverCoords={currentLocation}
+          targetCoord={destination}
+          navPolyline={osmNavPolyline}
+          isNavigating={true}
         />
-
-        {/* Navigation Polyline Route */}
-        {polylineCoords.length > 0 && (
-          <Polyline
-            coordinates={polylineCoords}
-            strokeColor="#2563EB"
-            strokeWidth={5}
-            lineCap="round"
-            lineJoin="round"
+      ) : (
+        <MapView
+          ref={mapRef}
+          style={styles.map}
+          provider={PROVIDER_DEFAULT}
+          showsUserLocation={true}
+          showsMyLocationButton={false}
+          showsCompass={true}
+          showsScale={false}
+          showsBuildings={true}
+          pitchEnabled={true}
+          rotateEnabled={true}
+          initialCamera={{
+            center: destination,
+            pitch: 60,
+            heading: 0,
+            zoom: 18,
+            altitude: 100,
+          }}
+          onPanDrag={() => {
+            setFollowsUser(false);
+            followsUserRef.current = false;
+          }}
+        >
+          {/* Destination Marker */}
+          <Marker
+            coordinate={destination}
+            title={customerName}
+            description={address}
+            pinColor="#EF4444"
           />
-        )}
-      </MapView>
+
+          {/* Navigation Polyline Route */}
+          {polylineCoords.length > 0 && (
+            <Polyline
+              coordinates={polylineCoords}
+              strokeColor="#2563EB"
+              strokeWidth={5}
+              lineCap="round"
+              lineJoin="round"
+            />
+          )}
+        </MapView>
+      )}
 
       {/* FLOATING TOP BAR CONTROLS */}
       <View style={[styles.topBar, { top: insets.top + 12 }]} pointerEvents="box-none">

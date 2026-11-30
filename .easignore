@@ -1,0 +1,20 @@
+# Exclude legacy native folders so EAS Cloud runs clean `expo prebuild` with full Expo autolinking
+DeliveryApp/android
+DeliveryApp/ios
+DeliveryApp/node_modules
+DeliveryApp/.expo
+node_modules
+.expo
+.git
+
+# Logs, caches, and local artifacts
+*.log
+.DS_Store
+DeliveryApp/coverage
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+.metro-health-check*

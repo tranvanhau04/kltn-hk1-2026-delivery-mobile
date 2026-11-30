@@ -21,6 +21,23 @@ function resolveApiBase(): string {
 }
 
 export const API_BASE = resolveApiBase();
+export const API_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+
+export function resolveMediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('file://') ||
+    trimmed.startsWith('content://')
+  ) {
+    return trimmed;
+  }
+  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${API_ORIGIN}${normalized}`;
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

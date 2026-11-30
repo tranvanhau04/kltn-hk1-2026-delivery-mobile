@@ -8,10 +8,35 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần truy cập vị trí để theo dõi lộ trình giao hàng và gửi vị trí thực tế đến hệ thống điều phối.",
-          "locationWhenInUsePermission": "Ứng dụng cần truy cập vị trí để theo dõi lộ trình giao hàng và gửi vị trí thực tế đến hệ thống điều phối."
+          "locationWhenInUsePermission": "Ứng dụng cần truy cập vị trí để theo dõi lộ trình giao hàng và gửi vị trí thực tế đến hệ thống điều phối.",
+          "isAndroidForegroundServiceEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
         }
       ],
-      "expo-task-manager"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Ứng dụng cần quyền máy ảnh để chụp ảnh minh chứng giao hàng (POD)."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần quyền thư viện ảnh để chọn ảnh minh chứng giao hàng (POD).",
+          "cameraPermission": "Ứng dụng cần quyền máy ảnh để chụp ảnh minh chứng giao hàng (POD)."
+        }
+      ],
+      "expo-notifications",
+      "expo-task-manager",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "extraProguardRules": "# WorkManager, Room & AndroidX Startup (fixes WorkDatabase_Impl release crash)\n-keep class androidx.room.** { *; }\n-keep class * extends androidx.room.RoomDatabase { *; }\n-keep class * extends androidx.room.RoomDatabase$Callback { *; }\n-keep class **.*_Impl { *; }\n-keep class androidx.work.** { *; }\n-keep class * extends androidx.work.Worker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class * extends androidx.work.ListenableWorker { public <init>(android.content.Context, androidx.work.WorkerParameters); }\n-keep class androidx.startup.** { *; }\n-keep class * implements androidx.startup.Initializer { *; }\n-keep class androidx.sqlite.** { *; }\n# Expo Modules & Autolinking\n-keep class expo.modules.** { *; }\n-keep class host.exp.exponent.** { *; }\n# React Native, Hermes & JNI\n-keep class com.facebook.react.** { *; }\n-keep class com.facebook.hermes.** { *; }\n-keep class com.facebook.jni.** { *; }\n# OkHttp & Socket.IO\n-keep class okhttp3.** { *; }\n-keep class okio.** { *; }\n-keep class io.socket.** { *; }\n-dontwarn okhttp3.**\n-dontwarn okio.**\n# Google Play Services, Maps & Location\n-keep class com.google.android.gms.** { *; }\n-keep class com.rnmaps.** { *; }\n# GestureHandler, Reanimated & Screens\n-keep class com.swmansion.** { *; }\n-keep class com.reactnativecommunity.** { *; }"
+          }
+        }
+      ]
     ],
     "ios": {
       "infoPlist": {
@@ -24,9 +49,17 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA",
+        "POST_NOTIFICATIONS"
       ]
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1fc02eba-d313-4645-8d42-501f8b287195"
+      }
     }
   }
 }
