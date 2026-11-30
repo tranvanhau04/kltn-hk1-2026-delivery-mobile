@@ -21,29 +21,17 @@
  */
 
 import { io, Socket } from 'socket.io-client';
-import Constants from 'expo-constants';
 
-// ─── Resolve backend host (giống api.ts) ──────────────────────────────────────
-const OVERRIDE_SOCKET_HOST: string | null = null;
-const SOCKET_PORT = 3001;
+// ─── Production Socket Gateway (Railway) ──────────────────────────────────────
+const PRODUCTION_SOCKET_URL =
+  'https://kltn-hk1-2026-delivery-backend-production.up.railway.app';
 
 function resolveSocketUrl(): string {
-  if (OVERRIDE_SOCKET_HOST) {
-    return `http://${OVERRIDE_SOCKET_HOST}:${SOCKET_PORT}`;
+  const envUrl = process.env.EXPO_PUBLIC_SOCKET_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '');
   }
-
-  const expoHostUri: string | undefined =
-    Constants.expoConfig?.hostUri ??
-    (Constants as any).manifest?.debuggerHost ??
-    (Constants as any).manifest2?.extra?.expoGo?.debuggerHost;
-
-  if (expoHostUri) {
-    const host = expoHostUri.split(':')[0];
-    return `http://${host}:${SOCKET_PORT}`;
-  }
-
-  // Android Emulator fallback
-  return `http://10.0.2.2:${SOCKET_PORT}`;
+  return PRODUCTION_SOCKET_URL;
 }
 
 export const SOCKET_URL = resolveSocketUrl();
