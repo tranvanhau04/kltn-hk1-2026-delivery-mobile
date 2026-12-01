@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { markStopArrivedApi } from '../lib/api';
 import { emitLocation } from '../lib/socketClient';
+import { OSMMapView, OSMMapViewRef } from '../components/OSMMapView';
 
 export interface LiveNavigationParams {
   destination: {
@@ -74,6 +75,7 @@ export const LiveNavigationScreen = () => {
 
   // ─── Map Ref & Camera Mode State ───────────────────────────────────────────
   const mapRef = useRef<MapView>(null);
+  const osmMapRef = useRef<OSMMapViewRef>(null);
 
   // 3D Driving perspective vs 2D Overview perspective
   const [is3DMode, setIs3DMode] = useState<boolean>(true);
@@ -201,7 +203,12 @@ export const LiveNavigationScreen = () => {
         await fetchRoute(origin, destination);
 
         // Initial 3D camera setup
-        if (mapRef.current && is3DModeRef.current) {
+        if (Platform.OS === 'android') {
+          if (is3DModeRef.current) {
+            osmMapRef.current?.recenterTo(origin.latitude, origin.longitude, 18);
+            osmMapRef.current?.setViewMode('3D');
+          }
+        } else if (mapRef.current && is3DModeRef.current) {
           mapRef.current.animateCamera(
             {
               center: {
@@ -294,6 +301,14 @@ export const LiveNavigationScreen = () => {
     const nextMode = !is3DMode;
     setIs3DMode(nextMode);
     is3DModeRef.current = nextMode;
+
+    if (Platform.OS === 'android') {
+      setFollowsUser(nextMode);
+      followsUserRef.current = nextMode;
+      osmMapRef.current?.setViewMode(nextMode ? '3D' : '2D');
+      return;
+    }
+
     setFollowsUser(true);
     followsUserRef.current = true;
 
@@ -347,9 +362,21 @@ export const LiveNavigationScreen = () => {
 
   // ─── 4. Recenter Handler ───────────────────────────────────────────────────
   const handleRecenter = () => {
-    if (!mapRef.current) return;
     setFollowsUser(true);
     followsUserRef.current = true;
+
+    if (Platform.OS === 'android') {
+      const targetLat = currentLocation?.latitude ?? destination.latitude;
+      const targetLng = currentLocation?.longitude ?? destination.longitude;
+      osmMapRef.current?.recenterTo(
+        targetLat,
+        targetLng,
+        is3DModeRef.current ? 18 : 17
+      );
+      return;
+    }
+
+    if (!mapRef.current) return;
 
     if (is3DMode && currentLocation) {
       mapRef.current.animateCamera(
@@ -447,51 +474,75 @@ export const LiveNavigationScreen = () => {
     );
   };
 
+  const osmNavPolyline = useMemo<Array<[number, number]>>(
+    () => polylineCoords.map((p) => [p.latitude, p.longitude]),
+    [polylineCoords]
+  );
+
   return (
     <View style={styles.container}>
-      {/* 3D MAP VIEW */}
-      <MapView
-        ref={mapRef}
-        style={styles.map}
-        provider={PROVIDER_DEFAULT}
-        showsUserLocation={true}
-        showsMyLocationButton={false}
-        showsCompass={true}
-        showsScale={false}
-        showsBuildings={true}
-        pitchEnabled={true}
-        rotateEnabled={true}
-        initialCamera={{
-          center: destination,
-          pitch: 60,
-          heading: 0,
-          zoom: 18,
-          altitude: 100,
-        }}
-        onPanDrag={() => {
-          setFollowsUser(false);
-          followsUserRef.current = false;
-        }}
-      >
-        {/* Destination Marker */}
-        <Marker
-          coordinate={destination}
-          title={customerName}
-          description={address}
-          pinColor="#EF4444"
+      {/* MAP VIEW: OSM/Google WebView tiles on Android (no Google Maps API key crash), native MapView on iOS */}
+      {Platform.OS === 'android' ? (
+        <OSMMapView
+          ref={osmMapRef}
+          style={styles.map}
+          latitude={currentLocation?.latitude ?? destination.latitude}
+          longitude={currentLocation?.longitude ?? destination.longitude}
+          zoom={18}
+          driverCoords={currentLocation}
+          targetCoord={destination}
+          navPolyline={osmNavPolyline}
+          isNavigating={true}
+          initialViewMode="3D"
+          onUserPan={() => {
+            setFollowsUser(false);
+            followsUserRef.current = false;
+          }}
         />
-
-        {/* Navigation Polyline Route */}
-        {polylineCoords.length > 0 && (
-          <Polyline
-            coordinates={polylineCoords}
-            strokeColor="#2563EB"
-            strokeWidth={5}
-            lineCap="round"
-            lineJoin="round"
+      ) : (
+        <MapView
+          ref={mapRef}
+          style={styles.map}
+          provider={PROVIDER_DEFAULT}
+          showsUserLocation={true}
+          showsMyLocationButton={false}
+          showsCompass={true}
+          showsScale={false}
+          showsBuildings={true}
+          pitchEnabled={true}
+          rotateEnabled={true}
+          initialCamera={{
+            center: destination,
+            pitch: 60,
+            heading: 0,
+            zoom: 18,
+            altitude: 100,
+          }}
+          onPanDrag={() => {
+            setFollowsUser(false);
+            followsUserRef.current = false;
+          }}
+        >
+          {/* Destination Marker */}
+          <Marker
+            coordinate={destination}
+            title={customerName}
+            description={address}
+            pinColor="#EF4444"
           />
-        )}
-      </MapView>
+
+          {/* Navigation Polyline Route */}
+          {polylineCoords.length > 0 && (
+            <Polyline
+              coordinates={polylineCoords}
+              strokeColor="#2563EB"
+              strokeWidth={5}
+              lineCap="round"
+              lineJoin="round"
+            />
+          )}
+        </MapView>
+      )}
 
       {/* FLOATING TOP BAR CONTROLS */}
       <View style={[styles.topBar, { top: insets.top + 12 }]} pointerEvents="box-none">

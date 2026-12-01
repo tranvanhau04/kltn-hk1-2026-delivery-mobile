@@ -1,6 +1,22 @@
-import React, { useRef, useEffect, useState, useMemo } from 'react';
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { View, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
+
+export type OSMViewMode = '2D' | '3D';
+
+export interface OSMMapViewRef {
+  recenterTo: (lat: number, lng: number, zoom?: number) => void;
+  fitRouteBounds: () => void;
+  setViewMode: (mode: OSMViewMode) => void;
+}
 
 export interface OSMMapViewProps {
   latitude?: number; // Initial fallback lat
@@ -13,6 +29,8 @@ export interface OSMMapViewProps {
   navPolyline?: Array<[number, number]>;
   targetCoord?: { latitude: number; longitude: number };
   isNavigating?: boolean;
+  initialViewMode?: OSMViewMode;
+  onUserPan?: () => void;
 }
 
 const DEFAULT_DEPOT_LAT = 10.822205;
@@ -31,28 +49,75 @@ function isValidCoord(lat: unknown, lng: unknown): boolean {
   );
 }
 
-export const OSMMapView: React.FC<OSMMapViewProps> = ({
-  latitude = DEFAULT_DEPOT_LAT,
-  longitude = DEFAULT_DEPOT_LNG,
-  zoom = 15,
-  style,
-  driverCoords,
-  stops,
-  routePolyline,
-  navPolyline,
-  targetCoord,
-  isNavigating,
-}) => {
-  const webViewRef = useRef<any>(null);
-  const [isReady, setIsReady] = useState(false);
-  const WebViewComponent = WebView as any;
+export const OSMMapView = forwardRef<OSMMapViewRef, OSMMapViewProps>(
+  (
+    {
+      latitude = DEFAULT_DEPOT_LAT,
+      longitude = DEFAULT_DEPOT_LNG,
+      zoom = 15,
+      style,
+      driverCoords,
+      stops,
+      routePolyline,
+      navPolyline,
+      targetCoord,
+      isNavigating,
+      initialViewMode = '2D',
+      onUserPan,
+    },
+    ref,
+  ) => {
+    const webViewRef = useRef<any>(null);
+    const [isReady, setIsReady] = useState(false);
+    const isReadyRef = useRef(false);
+    const pendingScriptsRef = useRef<string[]>([]);
+    const onUserPanRef = useRef(onUserPan);
+    const WebViewComponent = WebView as any;
 
-  const initialLat = isValidCoord(latitude, longitude) ? Number(latitude) : DEFAULT_DEPOT_LAT;
-  const initialLng = isValidCoord(latitude, longitude) ? Number(longitude) : DEFAULT_DEPOT_LNG;
+    useEffect(() => {
+      onUserPanRef.current = onUserPan;
+    }, [onUserPan]);
 
-  // Generate HTML shell once per mount to avoid WebView reload flicker
-  const mapHtml = useMemo(
-    () => `
+    const initialLat = isValidCoord(latitude, longitude) ? Number(latitude) : DEFAULT_DEPOT_LAT;
+    const initialLng = isValidCoord(latitude, longitude) ? Number(longitude) : DEFAULT_DEPOT_LNG;
+    const initialMode: OSMViewMode = initialViewMode === '3D' ? '3D' : '2D';
+
+    const injectScript = useCallback((script: string) => {
+      const wrapped = `${script}; true;`;
+      if (isReadyRef.current && webViewRef.current) {
+        webViewRef.current.injectJavaScript(wrapped);
+      } else {
+        pendingScriptsRef.current.push(wrapped);
+      }
+    }, []);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        recenterTo: (lat: number, lng: number, zoomLevel: number = 18) => {
+          const safeLat = Number(lat);
+          const safeLng = Number(lng);
+          const safeZoom = Number.isFinite(zoomLevel) ? zoomLevel : 18;
+          injectScript(
+            `if (window.recenterTo) window.recenterTo(${JSON.stringify(safeLat)}, ${JSON.stringify(safeLng)}, ${JSON.stringify(safeZoom)});`,
+          );
+        },
+        fitRouteBounds: () => {
+          injectScript('if (window.fitRouteBounds) window.fitRouteBounds();');
+        },
+        setViewMode: (mode: OSMViewMode) => {
+          const safeMode: OSMViewMode = mode === '3D' ? '3D' : '2D';
+          injectScript(
+            `if (window.setViewMode) window.setViewMode(${JSON.stringify(safeMode)});`,
+          );
+        },
+      }),
+      [injectScript],
+    );
+
+    // Generate HTML shell once per mount to avoid WebView reload flicker
+    const mapHtml = useMemo(
+      () => `
     <!DOCTYPE html>
     <html>
     <head>
@@ -61,14 +126,50 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
       <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
       <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
       <style>
-        html, body { padding: 0; margin: 0; width: 100%; height: 100%; background: #F1F5F9; overflow: hidden; }
-        #map { width: 100%; height: 100%; }
+        html, body {
+          padding: 0;
+          margin: 0;
+          width: 100%;
+          height: 100%;
+          background: #F1F5F9;
+          overflow: hidden;
+        }
+        #map-viewport {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          background: #F1F5F9;
+        }
+        #map {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          transform-origin: 50% 50%;
+          transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+          will-change: transform;
+        }
+        #map.mode-3d {
+          width: 150vmax;
+          height: 150vmax;
+          top: 50%;
+          left: 50%;
+          margin-left: -75vmax;
+          margin-top: -75vmax;
+        }
       </style>
     </head>
     <body>
-      <div id="map"></div>
+      <div id="map-viewport">
+        <div id="map"></div>
+      </div>
       <script>
+        var mapEl = document.getElementById('map');
         var map = L.map('map', { zoomControl: false }).setView([${initialLat}, ${initialLng}], ${zoom});
+        window.map = map;
+
         var googleTiles = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
           subdomains: ['0', '1', '2', '3'],
           maxZoom: 20,
@@ -89,24 +190,190 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
         });
         googleTiles.addTo(map);
 
-        // Recalculate container size after React Native WebView finishes layout
-        setTimeout(function() { map.invalidateSize(); }, 300);
-        setTimeout(function() { map.invalidateSize(); }, 800);
-        window.addEventListener('resize', function() { map.invalidateSize(); });
-
         var driverMarker = null;
         var targetMarker = null;
         var stopsLayer = L.layerGroup().addTo(map);
         var routeLayer = null;
         var navLayer = null;
 
+        var currentViewMode = '${initialMode}';
+        var followDriver = ${isNavigating ? 'true' : 'false'};
+        var hasCenteredDriver = false;
+        var userDragged = false;
+        var lastDriverLat = ${isValidCoord(driverCoords?.latitude, driverCoords?.longitude) ? Number(driverCoords?.latitude) : 'null'};
+        var lastDriverLng = ${isValidCoord(driverCoords?.latitude, driverCoords?.longitude) ? Number(driverCoords?.longitude) : 'null'};
+        var lastTargetLat = ${isValidCoord(targetCoord?.latitude, targetCoord?.longitude) ? Number(targetCoord?.latitude) : 'null'};
+        var lastTargetLng = ${isValidCoord(targetCoord?.latitude, targetCoord?.longitude) ? Number(targetCoord?.longitude) : 'null'};
+        var lastRawHeading = 0;
+        var cumulativeHeading = 0;
+
         function isFiniteCoord(lat, lng) {
           return typeof lat === 'number' && typeof lng === 'number' && isFinite(lat) && isFinite(lng) && lat !== 0 && lng !== 0;
         }
 
-        function updateMap(data) {
+        function updateCumulativeHeading(newHeading) {
+          if (typeof newHeading !== 'number' || !isFinite(newHeading)) return;
+          var normalized = ((newHeading % 360) + 360) % 360;
+          var delta = ((normalized - lastRawHeading + 540) % 360) - 180;
+          cumulativeHeading += delta;
+          lastRawHeading = normalized;
+        }
+
+        function apply3DTransform(immediate) {
+          if (currentViewMode === '3D') {
+            if (immediate) {
+              mapEl.style.transition = 'none';
+            }
+            mapEl.style.transform =
+              'perspective(900px) rotateX(28deg) scale(1.18) rotateZ(' + (-cumulativeHeading) + 'deg)';
+            if (immediate) {
+              void mapEl.offsetWidth;
+              mapEl.style.transition = 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)';
+            }
+          } else {
+            mapEl.style.transform = 'none';
+          }
+        }
+
+        if (currentViewMode === '3D') {
+          mapEl.classList.add('mode-3d');
+          apply3DTransform(true);
+          map.invalidateSize({ animate: false });
+        }
+
+        // Recalculate container size after React Native WebView finishes layout
+        setTimeout(function() { map.invalidateSize({ animate: false }); }, 300);
+        setTimeout(function() { map.invalidateSize({ animate: false }); }, 800);
+        window.addEventListener('resize', function() { map.invalidateSize({ animate: false }); });
+
+        map.on('dragstart', function() {
+          followDriver = false;
+          userDragged = true;
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage('USER_PAN');
+          }
+        });
+
+        window.recenterTo = function(lat, lng, zoom) {
           try {
-            map.invalidateSize();
+            var nLat = Number(lat);
+            var nLng = Number(lng);
+            var nZoom = (typeof zoom === 'number' && isFinite(zoom)) ? zoom : 18;
+            if (!isFiniteCoord(nLat, nLng)) {
+              if (lastDriverLat !== null && lastDriverLng !== null && isFiniteCoord(lastDriverLat, lastDriverLng)) {
+                nLat = lastDriverLat;
+                nLng = lastDriverLng;
+              } else {
+                return;
+              }
+            }
+            lastDriverLat = nLat;
+            lastDriverLng = nLng;
+            followDriver = true;
+            userDragged = false;
+            hasCenteredDriver = true;
+            map.invalidateSize({ animate: false });
+            map.flyTo([nLat, nLng], nZoom, { animate: true, duration: 0.6 });
+          } catch (e) {
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage('Error: ' + e.message);
+            }
+          }
+        };
+
+        window.fitRouteBounds = function() {
+          try {
+            map.invalidateSize({ animate: false });
+            var bounds = null;
+            if (navLayer && navLayer.getBounds && navLayer.getBounds().isValid()) {
+              bounds = L.latLngBounds(navLayer.getBounds());
+            }
+            if (routeLayer && routeLayer.getBounds && routeLayer.getBounds().isValid()) {
+              if (bounds) bounds.extend(routeLayer.getBounds());
+              else bounds = L.latLngBounds(routeLayer.getBounds());
+            }
+            if (lastDriverLat !== null && lastDriverLng !== null && isFiniteCoord(lastDriverLat, lastDriverLng)) {
+              if (bounds) bounds.extend([lastDriverLat, lastDriverLng]);
+              else bounds = L.latLngBounds([[lastDriverLat, lastDriverLng]]);
+            }
+            if (lastTargetLat !== null && lastTargetLng !== null && isFiniteCoord(lastTargetLat, lastTargetLng)) {
+              if (bounds) bounds.extend([lastTargetLat, lastTargetLng]);
+              else bounds = L.latLngBounds([[lastTargetLat, lastTargetLng]]);
+            }
+
+            if (bounds && bounds.isValid()) {
+              followDriver = false;
+              var ne = bounds.getNorthEast();
+              var sw = bounds.getSouthWest();
+              if (ne.lat === sw.lat && ne.lng === sw.lng) {
+                map.flyTo(bounds.getCenter(), 16, { animate: true, duration: 0.6 });
+              } else {
+                var mapHeight = map.getSize().y || 0;
+                var fitOptions = mapHeight > 500
+                  ? { paddingTopLeft: [50, 85], paddingBottomRight: [50, 230], animate: true, duration: 0.6 }
+                  : { padding: [50, 50], animate: true, duration: 0.6 };
+                map.fitBounds(bounds, fitOptions);
+              }
+            }
+          } catch (e) {
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage('Error: ' + e.message);
+            }
+          }
+        };
+
+        window.setViewMode = function(mode) {
+          try {
+            var nextMode = mode === '3D' ? '3D' : '2D';
+            currentViewMode = nextMode;
+
+            if (nextMode === '2D') {
+              followDriver = false;
+              mapEl.classList.remove('mode-3d');
+              mapEl.style.transform = 'none';
+              map.invalidateSize({ animate: false });
+              window.fitRouteBounds();
+            } else {
+              followDriver = true;
+              userDragged = false;
+              var was3D = mapEl.classList.contains('mode-3d');
+              if (!was3D) {
+                mapEl.classList.add('mode-3d');
+                map.invalidateSize({ animate: false });
+                mapEl.style.transition = 'none';
+                mapEl.style.transform = 'perspective(900px) rotateX(0deg) scale(1) rotateZ(0deg)';
+                void mapEl.offsetWidth;
+                mapEl.style.transition = 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)';
+              }
+              apply3DTransform(false);
+
+              var targetLat = isFiniteCoord(lastDriverLat, lastDriverLng)
+                ? lastDriverLat
+                : (isFiniteCoord(lastTargetLat, lastTargetLng) ? lastTargetLat : null);
+              var targetLng = isFiniteCoord(lastDriverLat, lastDriverLng)
+                ? lastDriverLng
+                : (isFiniteCoord(lastTargetLat, lastTargetLng) ? lastTargetLng : null);
+
+              if (targetLat !== null && targetLng !== null) {
+                hasCenteredDriver = true;
+                map.flyTo([targetLat, targetLng], 18, { animate: true, duration: 0.6 });
+              } else {
+                map.setZoom(18, { animate: true });
+              }
+            }
+          } catch (e) {
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage('Error: ' + e.message);
+            }
+          }
+        };
+
+        window.updateMap = function(data) {
+          try {
+            var curSize = map.getSize();
+            if (curSize.x !== mapEl.clientWidth || curSize.y !== mapEl.clientHeight) {
+              map.invalidateSize({ animate: false });
+            }
 
             // Update Stops
             if (data.stops) {
@@ -149,8 +416,12 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
             if (data.driverCoords && isFiniteCoord(Number(data.driverCoords.latitude), Number(data.driverCoords.longitude))) {
               var dLat = Number(data.driverCoords.latitude);
               var dLng = Number(data.driverCoords.longitude);
-              var heading = data.driverCoords.heading || 0;
-              var navActive = data.isNavigating;
+              var heading = Number(data.driverCoords.heading) || 0;
+              var navActive = Boolean(data.isNavigating);
+
+              lastDriverLat = dLat;
+              lastDriverLng = dLng;
+              updateCumulativeHeading(heading);
 
               var dIconHtml = '';
               if (navActive) {
@@ -171,7 +442,17 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
               }
 
               if (navActive) {
-                map.setView([dLat, dLng], 18);
+                if (followDriver) {
+                  if (!hasCenteredDriver) {
+                    hasCenteredDriver = true;
+                    map.setView([dLat, dLng], 18);
+                  } else {
+                    map.panTo([dLat, dLng], { animate: true, duration: 0.5 });
+                  }
+                }
+                if (currentViewMode === '3D') {
+                  apply3DTransform(false);
+                }
               }
             }
 
@@ -179,6 +460,8 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
             if (data.targetCoord && isFiniteCoord(Number(data.targetCoord.latitude), Number(data.targetCoord.longitude))) {
               var tLat = Number(data.targetCoord.latitude);
               var tLng = Number(data.targetCoord.longitude);
+              lastTargetLat = tLat;
+              lastTargetLng = tLng;
               var tIcon = L.divIcon({
                 className: 'custom-destination-pin',
                 html: '<div style="background-color: #D92D20; width: 24px; height: 24px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 6px rgba(15,23,42,0.35);"></div>',
@@ -191,71 +474,89 @@ export const OSMMapView: React.FC<OSMMapViewProps> = ({
                 targetMarker.setLatLng([tLat, tLng]);
                 targetMarker.setIcon(tIcon);
               }
-              if (!data.isNavigating) {
+              if (!data.isNavigating && !userDragged) {
                 map.setView([tLat, tLng], data.zoom || 15);
               }
-            } else if (data.zoom) {
+            } else if (!data.isNavigating && !userDragged && data.zoom) {
               map.setZoom(data.zoom);
             }
           } catch(e) {
-            window.ReactNativeWebView.postMessage("Error: " + e.message);
+            if (window.ReactNativeWebView) {
+              window.ReactNativeWebView.postMessage('Error: ' + e.message);
+            }
           }
-        }
+        };
 
-        window.ReactNativeWebView.postMessage("READY");
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage('READY');
+        }
       </script>
     </body>
     </html>
   `,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [],
+    );
 
-  useEffect(() => {
-    if (isReady && webViewRef.current) {
-      const data = {
-        driverCoords,
-        stops,
-        routePolyline,
-        navPolyline,
-        targetCoord,
-        zoom,
-        isNavigating,
-      };
-      const script = `updateMap(${JSON.stringify(data)}); true;`;
-      webViewRef.current.injectJavaScript(script);
-    }
-  }, [driverCoords, stops, routePolyline, navPolyline, targetCoord, zoom, isReady, isNavigating]);
+    useEffect(() => {
+      if (isReady && webViewRef.current) {
+        const data = {
+          driverCoords,
+          stops,
+          routePolyline,
+          navPolyline,
+          targetCoord,
+          zoom,
+          isNavigating,
+        };
+        const script = `if (window.updateMap) window.updateMap(${JSON.stringify(data)}); true;`;
+        webViewRef.current.injectJavaScript(script);
 
-  return (
-    <View style={[styles.container, style]}>
-      <WebViewComponent
-        ref={webViewRef}
-        originWhitelist={['*']}
-        source={{ html: mapHtml, baseUrl: 'https://smartexpress.local' }}
-        style={styles.webview}
-        scrollEnabled={false}
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        mixedContentMode="always"
-        onLayout={() => {
-          if (isReady && webViewRef.current) {
-            webViewRef.current.injectJavaScript(
-              'setTimeout(function(){ if (window.map) window.map.invalidateSize(); }, 300); true;',
-            );
-          }
-        }}
-        onMessage={(event: any) => {
-          if (event.nativeEvent.data === 'READY') {
-            setIsReady(true);
-          }
-        }}
-      />
-    </View>
-  );
-};
+        if (pendingScriptsRef.current.length > 0) {
+          const queued = pendingScriptsRef.current.splice(0, pendingScriptsRef.current.length);
+          queued.forEach((queuedScript) => {
+            webViewRef.current?.injectJavaScript(queuedScript);
+          });
+        }
+      }
+    }, [driverCoords, stops, routePolyline, navPolyline, targetCoord, zoom, isReady, isNavigating]);
+
+    return (
+      <View style={[styles.container, style]}>
+        <WebViewComponent
+          ref={webViewRef}
+          originWhitelist={['*']}
+          source={{ html: mapHtml, baseUrl: 'https://smartexpress.local' }}
+          style={styles.webview}
+          scrollEnabled={false}
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          mixedContentMode="always"
+          onLayout={() => {
+            if (isReadyRef.current && webViewRef.current) {
+              webViewRef.current.injectJavaScript(
+                'setTimeout(function(){ if (window.map) window.map.invalidateSize({ animate: false }); }, 300); true;',
+              );
+            }
+          }}
+          onMessage={(event: any) => {
+            const msg = event?.nativeEvent?.data;
+            if (msg === 'READY') {
+              isReadyRef.current = true;
+              setIsReady(true);
+            } else if (msg === 'USER_PAN') {
+              onUserPanRef.current?.();
+            }
+          }}
+        />
+      </View>
+    );
+  },
+);
+
+OSMMapView.displayName = 'OSMMapView';
 
 const styles = StyleSheet.create({
   container: {

@@ -1,0 +1,19 @@
+# Native folders excluded so EAS Build runs clean `expo prebuild` with full Expo autolinking
+/android
+/ios
+
+# Base ignores (EAS uses .easignore instead of .gitignore when present)
+node_modules/
+.expo/
+.git/
+/coverage
+npm-debug.log
+yarn-error.log
+.DS_Store
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+.metro-health-check*
