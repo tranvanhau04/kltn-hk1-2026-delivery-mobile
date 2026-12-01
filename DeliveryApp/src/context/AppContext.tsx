@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback, useMemo } from 'react';
 import { Driver, Shift, Route, Stop } from '../types/mobile';
 import { MOCK_DRIVER } from '../data/mockDriverData';
-import { fetchDriverRoute, fetchShiftSummaryApi } from '../lib/api';
+import { fetchDriverRoute, fetchShiftSummaryApi, resolveMediaUrl } from '../lib/api';
 import { useAuth } from './AuthContext';
 
 // Default fallback driver ID from init.sql seed data (Ngô Văn Tài)
@@ -81,7 +81,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
             pod: pod
               ? {
                   stop_id: pod.stopId || s?.id || '',
-                  photo_url: pod.photoUrl || null,
+                  photo_url: resolveMediaUrl(pod.photoUrl),
                   cod_collected: Number(pod.codCollected) || 0,
                   failure_reason: pod.failureReason || null,
                   rescheduled_date: pod.rescheduledDate || null,

@@ -26,7 +26,7 @@ import { Platform } from 'react-native';
 import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { markStopArrivedApi, fetchStopDetailApi, ApiError } from '../../lib/api';
+import { markStopArrivedApi, fetchStopDetailApi, ApiError, resolveMediaUrl } from '../../lib/api';
 import { Stop, isNavigationDisabled } from '../../types/mobile';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
@@ -97,7 +97,7 @@ export const StopDetailScreen = () => {
               pod: pod
                 ? {
                     stop_id: pod.stopId || apiStop.id,
-                    photo_url: pod.photoUrl || null,
+                    photo_url: resolveMediaUrl(pod.photoUrl),
                     cod_collected: Number(pod.codCollected) || 0,
                     failure_reason: pod.failureReason || null,
                     rescheduled_date: pod.rescheduledDate || null,

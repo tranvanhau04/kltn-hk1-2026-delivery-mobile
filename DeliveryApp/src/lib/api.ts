@@ -1,55 +1,43 @@
 /**
- * API Client for IUH Logistics Driver Mobile App
+ * API Client for SmartExpress / IUH Logistics Driver Mobile App
  *
- * ─── How to configure BASE_URL ────────────────────────────────────────────────
+ * Production Backend (Railway):
+ *   https://kltn-hk1-2026-delivery-backend-production.up.railway.app/api
  *
- * The app auto-detects the backend host from Expo's `hostUri` (the IP address
- * of the Expo dev server). This works transparently on:
- *   - Android Emulator  (Expo tunnels through 10.0.2.2)
- *   - iOS Simulator     (Expo tunnels through localhost)
- *   - Physical device   (Expo reports your real Wi-Fi LAN IP automatically)
- *
- * If you need to override (e.g., running the app in production standalone mode),
- * set OVERRIDE_API_HOST below to your server's IP or domain:
- *
- *   const OVERRIDE_API_HOST = '192.168.1.100'; // your dev machine Wi-Fi IP
- *
- * Leave OVERRIDE_API_HOST as null to use auto-detection (recommended).
+ * Can be overridden at build/dev time via EXPO_PUBLIC_API_URL.
  */
 
-import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system/legacy';
 
-// ─── ⚙️ Override (set to null for auto-detection) ─────────────────────────────
-const OVERRIDE_API_HOST: string | null = null;
-// Leave null for auto-detection or set to your machine Wi-Fi IP (e.g. '192.168.1.125')
+const PRODUCTION_API_URL =
+  'https://kltn-hk1-2026-delivery-backend-production.up.railway.app/api';
 
-// ─── Backend port ──────────────────────────────────────────────────────────────
-const API_PORT = 3001;
-
-// ─── Auto-detection logic ──────────────────────────────────────────────────────
 function resolveApiBase(): string {
-  if (OVERRIDE_API_HOST) {
-    return `http://${OVERRIDE_API_HOST}:${API_PORT}/api`;
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '');
   }
-
-  // Expo injects the dev-server host (e.g. "192.168.1.15:8081") into Constants.
-  // Strip the port and use just the IP for the backend.
-  const expoHostUri: string | undefined =
-    Constants.expoConfig?.hostUri ??
-    (Constants as any).manifest?.debuggerHost ??
-    (Constants as any).manifest2?.extra?.expoGo?.debuggerHost;
-
-  if (expoHostUri) {
-    const host = expoHostUri.split(':')[0]; // e.g. "192.168.1.15"
-    return `http://${host}:${API_PORT}/api`;
-  }
-
-  // Final fallback: Android Emulator alias. Works in emulator builds without Expo Go.
-  return `http://10.0.2.2:${API_PORT}/api`;
+  return PRODUCTION_API_URL;
 }
 
 export const API_BASE = resolveApiBase();
+export const API_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+
+export function resolveMediaUrl(url?: string | null): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('file://') ||
+    trimmed.startsWith('content://')
+  ) {
+    return trimmed;
+  }
+  const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${API_ORIGIN}${normalized}`;
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
