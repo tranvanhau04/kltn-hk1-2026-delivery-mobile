@@ -14,6 +14,8 @@ jest.mock('../lib/api', () => ({
   markStopArrivedApi: jest.fn(),
   submitStopPodApi: jest.fn(),
   failStopApi: jest.fn(),
+  fetchStopDetailApi: jest.fn(() => Promise.resolve({ success: false, data: null })),
+  resolveMediaUrl: jest.fn((url?: string | null) => url ?? null),
   isApiError: jest.fn().mockReturnValue(false),
 }));
 

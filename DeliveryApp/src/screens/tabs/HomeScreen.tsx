@@ -32,6 +32,7 @@ import {
   LogOut,
   TrendingUp,
   ChevronRight,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -42,6 +43,7 @@ import { useToast } from '../../context/ToastContext';
 import { RootStackParamList } from '../../navigation/RootNavigator';
 import { fetchDriverEarningsApi, ApiEarningsPeriod } from '../../lib/api';
 import { computePeriodEarnings } from '../../utils/earnings';
+import { formatCodDiscrepancy, formatVnd } from '../../utils/codUtils';
 
 // ─── Vehicle Type Formatter ──────────────────────────────────────────────────
 const formatVehicleType = (type?: string): string => {
@@ -82,7 +84,7 @@ const SummaryCard = ({ icon, label, value, color, bgColor, caption }: SummaryCar
 export const HomeScreen = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { user, driverProfile, isLoadingDriver, toggleShiftStatus, refreshDriverProfile, logout, token } = useAuth();
-  const { route, stops, shift, isLoadingRoute, refreshRoute, refreshShift } = useAppContext();
+  const { route, stops, shift, shiftSummary, isLoadingRoute, refreshRoute, refreshShift } = useAppContext();
   const toast = useToast();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -107,26 +109,47 @@ export const HomeScreen = () => {
   useFocusEffect(
     useCallback(() => {
       loadEarnings();
-    }, [loadEarnings]),
+      if (typeof refreshShift === 'function') {
+        refreshShift();
+      }
+    }, [loadEarnings, refreshShift]),
   );
 
   const isBusy = driverProfile?.currentShiftStatus === 'BUSY' || driverProfile?.currentShiftStatus === 'ON_DUTY';
   const isReady = driverProfile?.currentShiftStatus === 'ONLINE_READY';
   const isShiftOpen = isReady || isBusy;
 
-  // ─── Compute summary stats from real stops data ───────────────────────────
+  // ─── Authoritative stats from Backend shift summary (NEVER sum order.cod_amount on client) ───
   const stats = useMemo(() => {
-    // 1. Tổng số đơn/điểm giao được phân công trong tuyến hôm nay (15 đơn)
-    const assigned = stops.length || (route as any)?.stops?.length || 0;
-    // 2. Số đơn đã giao thành công
-    const delivered = stops.filter(s => s.status === 'COMPLETED').length;
-    // 3. Tiền COD thực tế tài xế đang giữ từ các đơn giao thành công trong ca
-    const codFromStops = stops
-      .filter(s => s.status === 'COMPLETED')
-      .reduce((sum, s) => sum + (s.order?.cod_amount ?? 0), 0);
-    const codHeld = codFromStops > 0 ? codFromStops : (shift?.cod_collected ?? 0);
-    return { assigned, delivered, codHeld };
-  }, [stops, route, shift?.cod_collected]);
+    const assigned =
+      shiftSummary?.assignedOrdersCount ??
+      (stops.length || (route as any)?.stops?.length || 0);
+    const delivered =
+      shiftSummary?.deliveredOrdersCount ??
+      stops.filter((s) => s.status === 'COMPLETED').length;
+    const expectedCod = shiftSummary?.expectedCodAmount ?? 0;
+    const collectedCod = shiftSummary?.collectedCodAmount ?? shift?.cod_collected ?? 0;
+    const submittedCod = shiftSummary?.submittedCodAmount ?? shift?.cod_submitted ?? 0;
+    const discrepancy = shiftSummary?.discrepancyAmount ?? collectedCod - submittedCod;
+    const podShortfall = shiftSummary?.podShortfallAmount ?? 0;
+    const shortfallOrdersCount = shiftSummary?.shortfallOrdersCount ?? 0;
+    return {
+      assigned,
+      delivered,
+      codHeld: collectedCod,
+      expectedCod,
+      collectedCod,
+      submittedCod,
+      discrepancy,
+      podShortfall,
+      shortfallOrdersCount,
+    };
+  }, [shiftSummary, stops, route, shift?.cod_collected, shift?.cod_submitted]);
+
+  const discrepancyDisplay = useMemo(
+    () => formatCodDiscrepancy(stats.discrepancy),
+    [stats.discrepancy],
+  );
 
   // ─── Pull-to-refresh handler ─────────────────────────────────────────────
   const onRefresh = useCallback(async () => {
@@ -401,6 +424,77 @@ export const HomeScreen = () => {
               </View>
             </View>
           </TouchableOpacity>
+        </View>
+
+        {/* ── Authoritative Driver COD Summary Card (Phase 5.6) ───────────── */}
+        <Text style={styles.sectionTitle}>Đối soát COD ca hiện tại</Text>
+        <View style={[COMMON_STYLES.card, styles.codSummaryCard]} testID="driver-cod-summary-card">
+          <View style={styles.codSummaryGrid}>
+            <View style={styles.codSummaryCell}>
+              <Text style={styles.codSummaryLabel}>COD dự kiến thu</Text>
+              <Text style={styles.codSummaryValue} testID="cod-summary-expected">
+                {formatVnd(stats.expectedCod)}
+              </Text>
+            </View>
+            <View style={styles.codSummaryCell}>
+              <Text style={styles.codSummaryLabel}>Đã thu qua POD</Text>
+              <Text style={[styles.codSummaryValue, styles.codValueCollected]} testID="cod-summary-collected">
+                {formatVnd(stats.collectedCod)}
+              </Text>
+            </View>
+            <View style={styles.codSummaryCell}>
+              <Text style={styles.codSummaryLabel}>Đã nộp tại Hub</Text>
+              <Text style={styles.codSummaryValue} testID="cod-summary-submitted">
+                {formatVnd(stats.submittedCod)}
+              </Text>
+            </View>
+            <View style={styles.codSummaryCell}>
+              <Text style={styles.codSummaryLabel}>Chênh lệch nộp ca</Text>
+              <Text
+                style={[styles.codSummaryValue, { color: discrepancyDisplay.color }]}
+                testID="cod-summary-discrepancy"
+              >
+                {discrepancyDisplay.label}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.codSummaryFooterRow}>
+            <View style={styles.codSummaryFootItem}>
+              <Text style={styles.codSummaryLabel}>Thu thiếu tại POD</Text>
+              <Text
+                style={[
+                  styles.codSummaryFootVal,
+                  stats.podShortfall > 0 ? styles.codValueDanger : styles.codValueOk,
+                ]}
+                testID="cod-summary-pod-shortfall"
+              >
+                {stats.podShortfall > 0 ? `-${formatVnd(stats.podShortfall)}` : '0 ₫'}
+              </Text>
+            </View>
+            <View style={styles.codSummaryFootDivider} />
+            <View style={styles.codSummaryFootItem}>
+              <Text style={styles.codSummaryLabel}>Số đơn Shortfall</Text>
+              <Text
+                style={[
+                  styles.codSummaryFootVal,
+                  stats.shortfallOrdersCount > 0 ? styles.codValueDanger : styles.codValueOk,
+                ]}
+                testID="cod-summary-shortfall-count"
+              >
+                {`${stats.shortfallOrdersCount} đơn`}
+              </Text>
+            </View>
+          </View>
+
+          {(stats.shortfallOrdersCount > 0 || stats.podShortfall > 0) && (
+            <View style={styles.shortfallWarnBox} testID="home-shortfall-warning">
+              <AlertTriangle color="#DC2626" size={16} style={styles.shortfallWarnIcon} />
+              <Text style={styles.shortfallWarnText}>
+                {`Có ${stats.shortfallOrdersCount} đơn thu thiếu COD (${formatVnd(stats.podShortfall)}) đang ở trạng thái SHORTFALL_PENDING_REVIEW chờ Admin kiểm tra.`}
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* ── Route Summary ──────────────────────────────────────────────── */}
@@ -920,5 +1014,88 @@ const styles = StyleSheet.create({
   emptyRoute: {
     alignItems: 'center',
     paddingVertical: 28,
+  },
+
+  // Phase 5.6 COD Summary Card
+  codSummaryCard: {
+    marginBottom: 4,
+    padding: 14,
+  },
+  codSummaryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  codSummaryCell: {
+    width: '48%',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 8,
+    padding: 10,
+  },
+  codSummaryLabel: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  codSummaryValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    fontVariant: ['tabular-nums'],
+  },
+  codValueCollected: {
+    color: '#059669',
+  },
+  codValueDanger: {
+    color: '#DC2626',
+  },
+  codValueOk: {
+    color: '#059669',
+  },
+  codSummaryFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  codSummaryFootItem: {
+    flex: 1,
+  },
+  codSummaryFootDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: '#E2E8F0',
+    marginHorizontal: 12,
+  },
+  codSummaryFootVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  shortfallWarnBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+  shortfallWarnIcon: {
+    marginRight: 8,
+    marginTop: 1,
+  },
+  shortfallWarnText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#991B1B',
+    fontWeight: '600',
+    lineHeight: 17,
   },
 });

@@ -28,6 +28,63 @@ export type Route = {
   polyline: string; // Mocked for now
 };
 
+export type FeePayer = 'SENDER' | 'RECEIVER';
+
+export type PickupTaskStatus =
+  | 'ASSIGNED'
+  | 'PICKING_UP'
+  | 'PICKED_UP'
+  | 'HANDOVER_PENDING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export type PickupTaskItem = {
+  id: string;
+  orderId: string;
+  activeOrderId: string | null;
+  driverId: string;
+  targetHubId: string;
+  status: PickupTaskStatus;
+  pickupPhotoUrl: string | null;
+  failureReason: string | null;
+  assignedAt: string;
+  startedAt: string | null;
+  pickedUpAt: string | null;
+  handedOverAt: string | null;
+  completedAt: string | null;
+  order: {
+    id: string;
+    code: string;
+    status: string;
+    pickupMethod: string;
+    serviceType: string;
+    feePayer: FeePayer;
+    senderName: string | null;
+    senderPhone: string | null;
+    pickupAddress: string | null;
+    pickupLatitude: number | null;
+    pickupLongitude: number | null;
+    receiverName: string;
+    receiverPhone: string;
+    deliveryAddress: string;
+    itemName: string | null;
+    weightKg: number;
+    codAmount: number;
+    deliveryFee: number;
+    insuranceFee: number;
+    driverCollectAmount: number;
+    notes: string | null;
+  } | null;
+  targetHub: {
+    id: string;
+    name: string;
+    address: string;
+    latitude: number;
+    longitude: number;
+  } | null;
+};
+
 export type Order = {
   id: string;
   code: string;
@@ -37,6 +94,12 @@ export type Order = {
   lat: number;
   lng: number;
   cod_amount: number;
+  delivery_fee?: number;
+  insurance_fee?: number;
+  fee_payer?: FeePayer;
+  driver_collect_amount?: number;
+  cod_settlement_status?: string;
+  shortfall_amount?: number;
   weight_kg?: number;
   volume_m3?: number;
   status: 'PENDING' | 'DELIVERED' | 'FAILED' | 'RESCHEDULED' | 'IN_TRANSIT';
@@ -44,6 +107,52 @@ export type Order = {
   failure_reason?: string | null;
   confirmed_at?: string | null;
 };
+
+/**
+ * Computes the exact cash amount the driver must collect at POD.
+ * Trusts backend-provided `driver_collect_amount`; safely falls back to `cod_amount` (never NaN).
+ */
+export function getOrderDriverCollectAmount(
+  order?: {
+    cod_amount?: number | null;
+    driver_collect_amount?: number | null;
+  } | null,
+): number {
+  if (!order) return 0;
+  const backendVal = Number(order.driver_collect_amount);
+  if (
+    order.driver_collect_amount !== undefined &&
+    order.driver_collect_amount !== null &&
+    Number.isFinite(backendVal) &&
+    backendVal >= 0
+  ) {
+    return backendVal;
+  }
+  const fallbackCod = Number(order.cod_amount);
+  return Number.isFinite(fallbackCod) && fallbackCod >= 0 ? fallbackCod : 0;
+}
+
+export type PickupActionType = 'START' | 'PICKED_UP' | 'HANDOVER_HUB' | 'FAIL';
+
+/**
+ * Canonical allowed Driver actions for each of the 7 frozen PickupTaskStatus states.
+ */
+export function getPickupTaskAvailableActions(status: PickupTaskStatus): PickupActionType[] {
+  switch (status) {
+    case 'ASSIGNED':
+      return ['START', 'FAIL'];
+    case 'PICKING_UP':
+      return ['PICKED_UP', 'FAIL'];
+    case 'PICKED_UP':
+      return ['HANDOVER_HUB'];
+    case 'HANDOVER_PENDING':
+    case 'COMPLETED':
+    case 'FAILED':
+    case 'CANCELLED':
+    default:
+      return [];
+  }
+}
 
 export type Stop = {
   id: string;

@@ -33,9 +33,11 @@ import { submitStopPodApi, isApiError } from '../../lib/api';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { compressImageUnder1MB } from '../../lib/imageCompressor';
 import { enqueue, persistPhotoForOffline } from '../../lib/offlineQueue';
+import { getOrderDriverCollectAmount } from '../../types/mobile';
+import { buildPodCompletionMessage } from '../../utils/codUtils';
 
 export const PODCompletionScreen = () => {
-  const { stops, refreshRoute } = useAppContext();
+  const { stops, refreshRoute, refreshShift } = useAppContext();
   const { token, logout } = useAuth();
   const toast = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<TaskStackParamList>>();
@@ -43,7 +45,11 @@ export const PODCompletionScreen = () => {
 
   const stopId = route.params.stopId;
   const stop = stops.find((s) => s.id === stopId);
-  const expectedCod = Number(stop?.order.cod_amount) || 0;
+  const baseCodAmount = Number(stop?.order.cod_amount) || 0;
+  const deliveryFee = Number(stop?.order.delivery_fee) || 0;
+  const insuranceFee = Number(stop?.order.insurance_fee) || 0;
+  const feePayer = stop?.order.fee_payer || 'SENDER';
+  const expectedCod = getOrderDriverCollectAmount(stop?.order);
 
   // Form states
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -154,21 +160,28 @@ export const PODCompletionScreen = () => {
       );
 
       if (res.success) {
-        await refreshRoute();
-        toast.success(
-          'Giao hàng thành công!',
-          `Đơn ${stop.order.code} đã hoàn tất. COD: ${finalAmount.toLocaleString('vi-VN')} ₫`,
-        );
-        Alert.alert(
-          'Giao hàng thành công! 🎉',
-          `Đã ghi nhận minh chứng cho đơn ${stop.order.code}.\nCOD đã thu: ${finalAmount.toLocaleString('vi-VN')} ₫`,
-          [
-            {
-              text: 'Xong',
-              onPress: () => navigation.navigate('StopList'),
-            },
-          ],
-        );
+        await Promise.all([
+          refreshRoute(),
+          typeof refreshShift === 'function' ? refreshShift() : Promise.resolve(),
+        ]);
+        const completionNotice = buildPodCompletionMessage({
+          orderCode: stop.order.code,
+          collectedAmount: finalAmount,
+          expectedAmount: res.data?.expectedCollectAmount ?? expectedCod,
+          codSettlementStatus: res.data?.codSettlementStatus,
+          shortfallAmount: res.data?.shortfallAmount,
+        });
+        if (completionNotice.isShortfall) {
+          toast.warning(completionNotice.toastTitle, completionNotice.toastMessage);
+        } else {
+          toast.success(completionNotice.toastTitle, completionNotice.toastMessage);
+        }
+        Alert.alert(completionNotice.alertTitle, completionNotice.alertMessage, [
+          {
+            text: 'Xong',
+            onPress: () => navigation.navigate('StopList'),
+          },
+        ]);
       }
     } catch (err: unknown) {
       if (isApiError(err)) {
@@ -375,22 +388,54 @@ export const PODCompletionScreen = () => {
             </View>
           )}
 
-          {/* ─── Khối Thu tiền COD ─────────────────────────────────────── */}
+          {/* ─── Khối Thu tiền tại điểm giao (driverCollectAmount) ───────── */}
           {expectedCod > 0 ? (
             <View style={[COMMON_STYLES.card, { marginTop: SIZES.padding_md }]}>
               <View style={styles.codHeaderRow}>
-                <Text style={TYPOGRAPHY.title}>Thu tiền COD</Text>
+                <Text style={TYPOGRAPHY.title}>Thu tiền khi giao hàng</Text>
                 <TouchableOpacity
                   style={styles.quickFillBtn}
                   onPress={() => setCollectedAmount(String(expectedCod))}
                   disabled={isSubmitting}
                 >
-                  <Text style={styles.quickFillText}>✓ Thu đủ COD</Text>
+                  <Text style={styles.quickFillText}>✓ Thu đủ</Text>
                 </TouchableOpacity>
               </View>
 
               <View style={styles.codSummary}>
-                <Text style={TYPOGRAPHY.bodySecondary}>Số tiền COD cần thu theo đơn:</Text>
+                <View style={styles.feeBreakdownRow}>
+                  <Text style={styles.feeBreakdownLabel}>Tiền hàng COD:</Text>
+                  <Text style={styles.feeBreakdownValue}>
+                    {baseCodAmount.toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+                <View style={styles.feeBreakdownRow}>
+                  <Text style={styles.feeBreakdownLabel}>Phí vận chuyển:</Text>
+                  <Text style={styles.feeBreakdownValue}>
+                    {deliveryFee.toLocaleString('vi-VN')} ₫
+                  </Text>
+                </View>
+                {insuranceFee > 0 && (
+                  <View style={styles.feeBreakdownRow}>
+                    <Text style={styles.feeBreakdownLabel}>Phí bảo hiểm:</Text>
+                    <Text style={styles.feeBreakdownValue}>
+                      {insuranceFee.toLocaleString('vi-VN')} ₫
+                    </Text>
+                  </View>
+                )}
+                <View style={styles.feeBreakdownRow}>
+                  <Text style={styles.feeBreakdownLabel}>Người trả phí:</Text>
+                  <Text
+                    style={[
+                      styles.feeBreakdownValue,
+                      { color: feePayer === 'RECEIVER' ? '#D92D20' : '#059669' },
+                    ]}
+                  >
+                    {feePayer === 'RECEIVER' ? 'Người nhận trả phí' : 'Người gửi trả phí'}
+                  </Text>
+                </View>
+                <View style={styles.totalCollectDivider} />
+                <Text style={TYPOGRAPHY.bodySecondary}>Tổng tiền cần thu từ người nhận:</Text>
                 <Text style={styles.expectedCodValue}>
                   {expectedCod.toLocaleString('vi-VN')} ₫
                 </Text>
@@ -660,6 +705,27 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 8,
     marginTop: 10,
+  },
+  feeBreakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  feeBreakdownLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  feeBreakdownValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  totalCollectDivider: {
+    height: 1,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 8,
   },
   expectedCodValue: {
     fontSize: 20,
