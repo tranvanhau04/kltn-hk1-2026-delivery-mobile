@@ -62,6 +62,12 @@ export interface ApiRouteOrder {
   lat: number;
   lng: number;
   codAmount: number;
+  deliveryFee?: number;
+  insuranceFee?: number;
+  feePayer?: 'SENDER' | 'RECEIVER';
+  driverCollectAmount?: number;
+  weightKg?: number;
+  volumeM3?: number;
   status: string;
   rescheduledDate?: string | null;
   failureReason?: string | null;
@@ -967,6 +973,150 @@ export async function fetchDriverEarningsApi(
 ): Promise<ApiDriverEarningsResponse> {
   const path = userId ? `/drivers/${userId}/earnings` : '/drivers/me/earnings';
   return apiFetchAuth<ApiDriverEarningsResponse>(path, token);
+}
+
+// ─── Phase 4: Driver First-Mile Pickup APIs ──────────────────────────────────
+
+export interface ApiDriverPickupsListResponse {
+  success: boolean;
+  data: import('../types/mobile').PickupTaskItem[];
+  total: number;
+  activeCount: number;
+}
+
+export interface ApiDriverPickupDetailResponse {
+  success: boolean;
+  data: import('../types/mobile').PickupTaskItem;
+}
+
+/**
+ * GET /api/driver/pickups
+ */
+export async function fetchDriverPickupsApi(
+  token: string,
+  scope?: 'active' | 'history' | 'all',
+): Promise<ApiDriverPickupsListResponse> {
+  const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return apiFetchAuth<ApiDriverPickupsListResponse>(`/driver/pickups${qs}`, token);
+}
+
+/**
+ * GET /api/driver/pickups/:id
+ */
+export async function fetchDriverPickupDetailApi(
+  taskId: string,
+  token: string,
+): Promise<ApiDriverPickupDetailResponse> {
+  return apiFetchAuth<ApiDriverPickupDetailResponse>(
+    `/driver/pickups/${encodeURIComponent(taskId)}`,
+    token,
+  );
+}
+
+/**
+ * PATCH /api/driver/pickups/:id/start
+ * ASSIGNED -> PICKING_UP
+ */
+export async function startDriverPickupApi(
+  taskId: string,
+  token: string,
+): Promise<ApiDriverPickupDetailResponse> {
+  return apiFetchAuth<ApiDriverPickupDetailResponse>(
+    `/driver/pickups/${encodeURIComponent(taskId)}/start`,
+    token,
+    { method: 'PATCH' },
+  );
+}
+
+/**
+ * POST /api/driver/pickups/:id/picked-up
+ * PICKING_UP -> PICKED_UP (supports optional photo upload or JSON)
+ */
+export async function confirmDriverPickedUpApi(
+  taskId: string,
+  payload: { note?: string; photoUri?: string | null },
+  token: string,
+): Promise<ApiDriverPickupDetailResponse> {
+  const endpoint = `/driver/pickups/${encodeURIComponent(taskId)}/picked-up`;
+  const trimmedNote = payload.note?.trim();
+
+  if (payload.photoUri) {
+    const params: Record<string, string> = {};
+    if (trimmedNote) {
+      params.note = trimmedNote;
+    }
+
+    // 1. Preferred: native FileSystem.uploadAsync (same strategy as submitStopPodApi)
+    if (typeof FileSystem.uploadAsync === 'function') {
+      try {
+        return await uploadMultipartWithNativeFile<ApiDriverPickupDetailResponse>(
+          endpoint,
+          token,
+          payload.photoUri,
+          params,
+        );
+      } catch (err) {
+        if (isApiError(err)) throw err;
+        console.warn('[api] Native pickup photo upload failed, trying multipart fetch fallback:', err);
+      }
+    }
+
+    // 2. Fallback: standard multipart FormData fetch — NEVER drop photo by falling back to JSON
+    const formData = new FormData();
+    await appendFileToFormData(formData, 'file', payload.photoUri, 'pickup_photo.jpg');
+    if (trimmedNote) {
+      formData.append('note', trimmedNote);
+    }
+    return apiFetchMultipart<ApiDriverPickupDetailResponse>(endpoint, token, formData);
+  }
+
+  return apiFetchAuth<ApiDriverPickupDetailResponse>(endpoint, token, {
+    method: 'POST',
+    body: JSON.stringify({
+      note: trimmedNote || undefined,
+    }),
+  });
+}
+
+/**
+ * POST /api/driver/pickups/:id/handover-hub
+ * PICKED_UP -> HANDOVER_PENDING (Order stays PICKED_UP until Hub confirms)
+ */
+export async function handoverDriverPickupHubApi(
+  taskId: string,
+  note: string | undefined,
+  token: string,
+): Promise<ApiDriverPickupDetailResponse> {
+  return apiFetchAuth<ApiDriverPickupDetailResponse>(
+    `/driver/pickups/${encodeURIComponent(taskId)}/handover-hub`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ note: note?.trim() || undefined }),
+    },
+  );
+}
+
+/**
+ * POST /api/driver/pickups/:id/fail
+ * ASSIGNED/PICKING_UP -> FAILED (Order reverts to CONFIRMED)
+ */
+export async function failDriverPickupApi(
+  taskId: string,
+  payload: { failureReason: string; note?: string },
+  token: string,
+): Promise<ApiDriverPickupDetailResponse> {
+  return apiFetchAuth<ApiDriverPickupDetailResponse>(
+    `/driver/pickups/${encodeURIComponent(taskId)}/fail`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        failureReason: payload.failureReason.trim(),
+        note: payload.note?.trim() || undefined,
+      }),
+    },
+  );
 }
 
 

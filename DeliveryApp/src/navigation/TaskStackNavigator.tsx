@@ -5,11 +5,13 @@ import { StopDetailScreen } from '../screens/tasks/StopDetailScreen';
 import { PODCompletionScreen } from '../screens/tasks/PODCompletionScreen';
 import { DeliveryFailureScreen } from '../screens/tasks/DeliveryFailureScreen';
 import { HistorySyncScreen } from '../screens/tasks/HistorySyncScreen';
+import { PickupDetailScreen } from '../screens/tasks/PickupDetailScreen';
 import { LiveNavigationScreen, LiveNavigationParams } from '../screens/LiveNavigationScreen';
 
 export type TaskStackParamList = {
   StopList: undefined;
   StopDetail: { stopId: string };
+  PickupDetail: { taskId: string };
   PODCompletion: { stopId: string };
   DeliveryFailure: { stopId: string };
   HistorySync: undefined;
@@ -28,6 +30,7 @@ export const TaskStackNavigator = () => {
     >
       <Stack.Screen name="StopList" component={StopListScreen} />
       <Stack.Screen name="StopDetail" component={StopDetailScreen} />
+      <Stack.Screen name="PickupDetail" component={PickupDetailScreen} />
       <Stack.Screen name="PODCompletion" component={PODCompletionScreen} />
       <Stack.Screen name="DeliveryFailure" component={DeliveryFailureScreen} />
       <Stack.Screen name="HistorySync" component={HistorySyncScreen} />

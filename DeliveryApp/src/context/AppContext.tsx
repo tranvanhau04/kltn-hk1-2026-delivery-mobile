@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect, useCallback, useMemo } from 'react';
-import { Driver, Shift, Route, Stop } from '../types/mobile';
+import { Driver, Shift, Route, Stop, PickupTaskItem } from '../types/mobile';
 import { MOCK_DRIVER } from '../data/mockDriverData';
-import { fetchDriverRoute, fetchShiftSummaryApi, resolveMediaUrl } from '../lib/api';
+import {
+  fetchDriverRoute,
+  fetchShiftSummaryApi,
+  fetchDriverPickupsApi,
+  resolveMediaUrl,
+} from '../lib/api';
 import { useAuth } from './AuthContext';
 
 // Default fallback driver ID from init.sql seed data (Ngô Văn Tài)
@@ -12,9 +17,13 @@ type AppContextType = {
   shift: Shift | null;
   route: Route | null;
   stops: Stop[];
+  pickupTasks: PickupTaskItem[];
+  activePickupCount: number;
   polylineCoords: [number, number][];
   isLoadingRoute: boolean;
+  isLoadingPickups: boolean;
   refreshRoute: (overrideDriverId?: string) => Promise<void>;
+  refreshPickups: () => Promise<void>;
   refreshShift: () => Promise<void>;
   setDriver: React.Dispatch<React.SetStateAction<Driver>>;
   setShift: React.Dispatch<React.SetStateAction<Shift | null>>;
@@ -31,8 +40,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [shift, setShift] = useState<Shift | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
+  const [pickupTasks, setPickupTasks] = useState<PickupTaskItem[]>([]);
+  const [activePickupCount, setActivePickupCount] = useState(0);
   const [polylineCoords, setPolylineCoords] = useState<[number, number][]>([]);
   const [isLoadingRoute, setIsLoadingRoute] = useState(false);
+  const [isLoadingPickups, setIsLoadingPickups] = useState(false);
 
   const refreshRoute = useCallback(async (overrideDriverId?: string) => {
     const driverId = overrideDriverId || user?.id || ACTIVE_DRIVER_ID;
@@ -97,6 +109,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
               lat: Number.isFinite(rawLat) && rawLat !== 0 ? rawLat : 0,
               lng: Number.isFinite(rawLng) && rawLng !== 0 ? rawLng : 0,
               cod_amount: Number(rawOrder?.codAmount) || 0,
+              delivery_fee:
+                rawOrder?.deliveryFee !== undefined && rawOrder?.deliveryFee !== null
+                  ? Number(rawOrder.deliveryFee)
+                  : undefined,
+              insurance_fee:
+                rawOrder?.insuranceFee !== undefined && rawOrder?.insuranceFee !== null
+                  ? Number(rawOrder.insuranceFee)
+                  : undefined,
+              fee_payer: rawOrder?.feePayer,
+              driver_collect_amount:
+                rawOrder?.driverCollectAmount !== undefined &&
+                rawOrder?.driverCollectAmount !== null
+                  ? Number(rawOrder.driverCollectAmount)
+                  : Number(rawOrder?.codAmount) || 0,
               weight_kg: Number((rawOrder as any)?.weightKg) || undefined,
               volume_m3: Number((rawOrder as any)?.volumeM3) || undefined,
               status: finalOrderStatus,
@@ -147,6 +173,29 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [user?.id, token]);
 
+  const refreshPickups = useCallback(async () => {
+    if (!token) {
+      setPickupTasks([]);
+      setActivePickupCount(0);
+      return;
+    }
+    setIsLoadingPickups(true);
+    try {
+      const res = await fetchDriverPickupsApi(token);
+      if (res && res.success && Array.isArray(res.data)) {
+        setPickupTasks(res.data);
+        setActivePickupCount(Number(res.activeCount) || 0);
+      } else {
+        setPickupTasks([]);
+        setActivePickupCount(0);
+      }
+    } catch (err) {
+      console.warn('[AppContext] refreshPickups failed:', err);
+    } finally {
+      setIsLoadingPickups(false);
+    }
+  }, [token]);
+
   // Fetch route and active shift when user or token changes
   const refreshShift = useCallback(async () => {
     if (!token) {
@@ -175,8 +224,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     refreshRoute();
+    refreshPickups();
     refreshShift();
-  }, [refreshRoute, refreshShift]);
+  }, [refreshRoute, refreshPickups, refreshShift]);
 
   const updateStopStatus = useCallback(
     (stopId: string, status: Stop['status'], codCollected?: number) => {
@@ -235,9 +285,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       shift,
       route,
       stops,
+      pickupTasks,
+      activePickupCount,
       polylineCoords,
       isLoadingRoute,
+      isLoadingPickups,
       refreshRoute,
+      refreshPickups,
       refreshShift,
       setDriver,
       setShift,
@@ -250,9 +304,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       shift,
       route,
       stops,
+      pickupTasks,
+      activePickupCount,
       polylineCoords,
       isLoadingRoute,
+      isLoadingPickups,
       refreshRoute,
+      refreshPickups,
       refreshShift,
       updateStopStatus,
       markStopArrived,

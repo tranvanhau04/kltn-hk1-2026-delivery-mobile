@@ -27,7 +27,7 @@ import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { markStopArrivedApi, fetchStopDetailApi, ApiError, resolveMediaUrl } from '../../lib/api';
-import { Stop, isNavigationDisabled } from '../../types/mobile';
+import { Stop, isNavigationDisabled, getOrderDriverCollectAmount } from '../../types/mobile';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
 import { getQueue } from '../../lib/offlineQueue';
@@ -113,6 +113,20 @@ export const StopDetailScreen = () => {
                 lat: Number.isFinite(parsedApiLat) && parsedApiLat !== 0 ? parsedApiLat : 0,
                 lng: Number.isFinite(parsedApiLng) && parsedApiLng !== 0 ? parsedApiLng : 0,
                 cod_amount: Number(apiStop.order?.codAmount) || 0,
+                delivery_fee:
+                  rawApiOrder?.deliveryFee !== undefined && rawApiOrder?.deliveryFee !== null
+                    ? Number(rawApiOrder.deliveryFee)
+                    : undefined,
+                insurance_fee:
+                  rawApiOrder?.insuranceFee !== undefined && rawApiOrder?.insuranceFee !== null
+                    ? Number(rawApiOrder.insuranceFee)
+                    : undefined,
+                fee_payer: rawApiOrder?.feePayer,
+                driver_collect_amount:
+                  rawApiOrder?.driverCollectAmount !== undefined &&
+                  rawApiOrder?.driverCollectAmount !== null
+                    ? Number(rawApiOrder.driverCollectAmount)
+                    : Number(apiStop.order?.codAmount) || 0,
                 weight_kg: Number(rawApiOrder?.weightKg) || undefined,
                 volume_m3: Number(rawApiOrder?.volumeM3) || undefined,
                 status: (apiStop.status === 'PENDING' && !rescheduledDate
@@ -539,7 +553,7 @@ export const StopDetailScreen = () => {
           style={[
             COMMON_STYLES.card,
             styles.accentCard,
-            { borderLeftColor: stop.order.cod_amount > 0 ? '#D92D20' : '#059669' },
+            { borderLeftColor: getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : '#059669' },
           ]}
         >
           <Text style={TYPOGRAPHY.title}>Thông tin đơn hàng</Text>
@@ -564,27 +578,36 @@ export const StopDetailScreen = () => {
             <View
               style={[
                 styles.infoIconBox,
-                stop.order.cod_amount > 0
+                getOrderDriverCollectAmount(stop.order) > 0
                   ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
                   : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
               ]}
             >
-              <Wallet color={stop.order.cod_amount > 0 ? '#D92D20' : '#059669'} size={18} />
+              <Wallet color={getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : '#059669'} size={18} />
             </View>
             <View style={{ marginLeft: 10, flex: 1 }}>
               <Text style={TYPOGRAPHY.bodySecondary}>
-                {stop.order.cod_amount > 0 ? 'Số tiền COD cần thu' : 'Đã thanh toán trước'}
+                {getOrderDriverCollectAmount(stop.order) > 0
+                  ? stop.order.fee_payer === 'RECEIVER'
+                    ? 'Tổng tiền cần thu (COD + Phí ship)'
+                    : 'Tổng tiền cần thu (COD)'
+                  : 'Đã thanh toán trước'}
               </Text>
               <Text
                 style={[
                   styles.codAmountDisplay,
-                  { color: stop.order.cod_amount > 0 ? '#D92D20' : COLORS.success },
+                  { color: getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : COLORS.success },
                 ]}
               >
-                {stop.order.cod_amount > 0
-                  ? `${stop.order.cod_amount.toLocaleString('vi-VN')} ₫`
-                  : '✓ Không cần thu COD'}
+                {getOrderDriverCollectAmount(stop.order) > 0
+                  ? `${getOrderDriverCollectAmount(stop.order).toLocaleString('vi-VN')} ₫`
+                  : '✓ Không cần thu tiền'}
               </Text>
+              {stop.order.fee_payer === 'RECEIVER' && (
+                <Text style={[TYPOGRAPHY.bodySecondary, { fontSize: 12, marginTop: 2 }]}>
+                  Người nhận trả phí · COD: {(Number(stop.order.cod_amount) || 0).toLocaleString('vi-VN')} ₫ · Phí: {((Number(stop.order.delivery_fee) || 0) + (Number(stop.order.insurance_fee) || 0)).toLocaleString('vi-VN')} ₫
+                </Text>
+              )}
             </View>
           </View>
         </View>
