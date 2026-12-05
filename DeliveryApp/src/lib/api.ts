@@ -66,6 +66,8 @@ export interface ApiRouteOrder {
   insuranceFee?: number;
   feePayer?: 'SENDER' | 'RECEIVER';
   driverCollectAmount?: number;
+  codSettlementStatus?: string;
+  shortfallAmount?: number;
   weightKg?: number;
   volumeM3?: number;
   status: string;
@@ -497,6 +499,12 @@ export interface ApiShiftSummaryResponse {
   deliveredOrdersCount: number;
   failedOrdersCount: number;
   pendingCodAmount: number;
+  expectedCodAmount?: number;
+  collectedCodAmount?: number;
+  submittedCodAmount?: number;
+  discrepancyAmount?: number;
+  podShortfallAmount?: number;
+  shortfallOrdersCount?: number;
 }
 
 /**
@@ -593,6 +601,9 @@ export interface ApiSubmitPodResponse {
     stopStatus: ApiStopStatus;
     orderStatus: string;
     codCollected: number;
+    expectedCollectAmount?: number;
+    shortfallAmount?: number;
+    codSettlementStatus?: string;
     shiftCodCollected: number;
     photoUrl: string;
   };

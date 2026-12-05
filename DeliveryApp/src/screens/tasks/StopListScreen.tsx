@@ -49,6 +49,7 @@ import {
   getFutureRescheduleTime,
   getOrderDriverCollectAmount,
 } from '../../types/mobile';
+import { getCodSettlementStatusMeta, formatVnd } from '../../utils/codUtils';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
 import { getQueue } from '../../lib/offlineQueue';
@@ -318,19 +319,38 @@ const StopListCard = React.memo(function StopListCard({
           ) : null}
 
           <View style={styles.metaRow}>
-            {hasCod ? (
-              <View style={styles.codBadge}>
-                <Banknote color="#D92D20" size={14} />
-                <Text style={styles.codBadgeText}>
-                  {item.order.fee_payer === 'RECEIVER' ? 'Cần thu' : 'Thu COD'}:{' '}
-                  {formatCod(collectAmount)}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.noCodBadge}>
-                <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
-              </View>
-            )}
+            <View style={styles.metaBadgeGroup}>
+              {hasCod ? (
+                <View style={styles.codBadge}>
+                  <Banknote color="#D92D20" size={14} />
+                  <Text style={styles.codBadgeText}>
+                    {item.order.fee_payer === 'RECEIVER' ? 'Cần thu' : 'Thu COD'}:{' '}
+                    {formatCod(collectAmount)}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.noCodBadge}>
+                  <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
+                </View>
+              )}
+              {(() => {
+                const codMeta = getCodSettlementStatusMeta(item.order.cod_settlement_status);
+                const shortfallAmt = Number(item.order.shortfall_amount) || 0;
+                if (!codMeta && shortfallAmt <= 0) return null;
+                if (codMeta?.isShortfall || shortfallAmt > 0) {
+                  return (
+                    <View style={styles.shortfallPill} testID={`stop-shortfall-badge-${item.id}`}>
+                      <Text style={styles.shortfallPillText}>
+                        {shortfallAmt > 0
+                          ? `Thiếu COD -${formatVnd(shortfallAmt)}`
+                          : 'SHORTFALL_PENDING_REVIEW'}
+                      </Text>
+                    </View>
+                  );
+                }
+                return null;
+              })()}
+            </View>
 
             <View style={styles.viewDetailIndicator}>
               <Text style={styles.viewDetailText}>Chi tiết</Text>
@@ -1391,5 +1411,27 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  metaBadgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+    paddingRight: 8,
+  },
+  shortfallPill: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  shortfallPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
   },
 });

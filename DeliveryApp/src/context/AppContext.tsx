@@ -7,6 +7,7 @@ import {
   fetchDriverPickupsApi,
   resolveMediaUrl,
 } from '../lib/api';
+import { DriverCodSummary, normalizeDriverCodSummary } from '../utils/codUtils';
 import { useAuth } from './AuthContext';
 
 // Default fallback driver ID from init.sql seed data (Ngô Văn Tài)
@@ -15,6 +16,7 @@ const ACTIVE_DRIVER_ID = 'u0000000-0000-0000-0000-000000000101';
 type AppContextType = {
   driver: Driver;
   shift: Shift | null;
+  shiftSummary: DriverCodSummary | null;
   route: Route | null;
   stops: Stop[];
   pickupTasks: PickupTaskItem[];
@@ -38,6 +40,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const { user, token } = useAuth();
   const [driver, setDriver] = useState<Driver>(MOCK_DRIVER);
   const [shift, setShift] = useState<Shift | null>(null);
+  const [shiftSummary, setShiftSummary] = useState<DriverCodSummary | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [stops, setStops] = useState<Stop[]>([]);
   const [pickupTasks, setPickupTasks] = useState<PickupTaskItem[]>([]);
@@ -123,6 +126,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
                 rawOrder?.driverCollectAmount !== null
                   ? Number(rawOrder.driverCollectAmount)
                   : Number(rawOrder?.codAmount) || 0,
+              cod_settlement_status: rawOrder?.codSettlementStatus,
+              shortfall_amount:
+                rawOrder?.shortfallAmount !== undefined && rawOrder?.shortfallAmount !== null
+                  ? Number(rawOrder.shortfallAmount)
+                  : 0,
               weight_kg: Number((rawOrder as any)?.weightKg) || undefined,
               volume_m3: Number((rawOrder as any)?.volumeM3) || undefined,
               status: finalOrderStatus,
@@ -200,10 +208,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const refreshShift = useCallback(async () => {
     if (!token) {
       setShift(null);
+      setShiftSummary(null);
       return;
     }
     try {
       const summary = await fetchShiftSummaryApi(token);
+      const normalized = normalizeDriverCodSummary(summary);
+      setShiftSummary(normalized);
       if (summary?.activeShift) {
         setShift({
           id: summary.activeShift.id,
@@ -211,8 +222,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           start_time: summary.activeShift.startTime,
           end_time: summary.activeShift.endTime,
           status: summary.activeShift.status as Shift['status'],
-          cod_collected: summary.activeShift.codCollected ?? summary.pendingCodAmount ?? 0,
-          cod_submitted: summary.activeShift.codSubmitted ?? 0,
+          cod_collected: normalized.collectedCodAmount,
+          cod_submitted: normalized.submittedCodAmount,
         });
       } else {
         setShift(null);
@@ -283,6 +294,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     () => ({
       driver,
       shift,
+      shiftSummary,
       route,
       stops,
       pickupTasks,
@@ -302,6 +314,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     [
       driver,
       shift,
+      shiftSummary,
       route,
       stops,
       pickupTasks,

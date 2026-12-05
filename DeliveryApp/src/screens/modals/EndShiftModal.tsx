@@ -27,15 +27,22 @@ import {
   isApiError,
   ApiShiftSummaryResponse,
 } from '../../lib/api';
+import {
+  formatCodDiscrepancy,
+  formatVnd,
+  normalizeDriverCodSummary,
+  validateEndShiftSubmission,
+} from '../../utils/codUtils';
 
 export const EndShiftModal = () => {
-  const { shift, stops, setDriver, setShift, refreshShift } = useAppContext();
+  const { shift, shiftSummary: contextSummary, stops, setDriver, setShift, refreshShift } = useAppContext();
   const { token, refreshDriverProfile } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const toast = useToast();
 
   const [codSubmittedText, setCodSubmittedText] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isLoadingSummary, setIsLoadingSummary] = useState<boolean>(false);
   const [summary, setSummary] = useState<ApiShiftSummaryResponse | null>(null);
@@ -65,36 +72,48 @@ export const EndShiftModal = () => {
     };
   }, [token]);
 
+  // Authoritative Backend COD summary (NEVER recompute by summing order.cod_amount)
+  const codSummary = useMemo(() => {
+    if (summary) return normalizeDriverCodSummary(summary);
+    if (contextSummary) return contextSummary;
+    return {
+      expectedCodAmount: 0,
+      collectedCodAmount: shift?.cod_collected ?? 0,
+      submittedCodAmount: shift?.cod_submitted ?? 0,
+      discrepancyAmount: (shift?.cod_collected ?? 0) - (shift?.cod_submitted ?? 0),
+      podShortfallAmount: 0,
+      shortfallOrdersCount: 0,
+      pendingCodAmount: shift?.cod_collected ?? 0,
+      assignedOrdersCount: stops.length,
+      deliveredOrdersCount: stops.filter((s) => s.status === 'COMPLETED').length,
+      failedOrdersCount: stops.filter((s) => s.status === 'FAILED').length,
+    };
+  }, [summary, contextSummary, shift?.cod_collected, shift?.cod_submitted, stops]);
+
   // Order performance metrics
-  const assigned = summary?.assignedOrdersCount ?? stops.length;
-  const delivered = summary?.deliveredOrdersCount ?? stops.filter((s) => s.status === 'COMPLETED').length;
-  const failed = summary?.failedOrdersCount ?? stops.filter((s) => s.status === 'FAILED').length;
+  const assigned = codSummary.assignedOrdersCount;
+  const delivered = codSummary.deliveredOrdersCount;
+  const failed = codSummary.failedOrdersCount;
   const pendingStops = stops.filter((s) => s.status === 'PENDING' || s.status === 'ARRIVED').length;
 
-  const completedStopsCod = useMemo(() => {
-    return stops
-      .filter((s) => s.status === 'COMPLETED')
-      .reduce((sum, s) => sum + (s.order?.cod_amount ?? 0), 0);
-  }, [stops]);
+  // Authoritative POD collected COD (read-only; driver cannot edit cod_collected)
+  const expectedCod = codSummary.expectedCodAmount;
+  const collectedCod = codSummary.collectedCodAmount;
+  const podShortfall = codSummary.podShortfallAmount;
+  const shortfallOrdersCount = codSummary.shortfallOrdersCount;
 
-  // Expected system COD: Tiền COD thực tế tài xế đã thu từ các đơn hàng giao thành công
-  const systemCod = summary?.pendingCodAmount ?? (completedStopsCod > 0 ? completedStopsCod : (shift?.cod_collected ?? 0));
-
-  // Real-time parsed submitted COD & discrepancy
+  // Real-time parsed submitted COD & shift discrepancy: collectedCodAmount - codSubmitted
   const numericSubmitted = useMemo(() => {
     const cleaned = codSubmittedText.replace(/\D/g, '');
     return cleaned ? parseInt(cleaned, 10) : 0;
   }, [codSubmittedText]);
 
   const hasEnteredCod = codSubmittedText.trim().length > 0;
-  const codDifference = systemCod - numericSubmitted; // > 0: thiếu, < 0: dư, 0: khớp
-
-  // Format currency display helper
-  const formatVnd = (amount: number) => {
-    return `${Math.abs(amount).toLocaleString('vi-VN')} VND`;
-  };
+  const codDifference = collectedCod - numericSubmitted; // > 0: thiếu, < 0: dư, 0: khớp
+  const discrepancyDisplay = useMemo(() => formatCodDiscrepancy(codDifference), [codDifference]);
 
   const handleCodInputChange = (text: string) => {
+    setValidationError(null);
     const digitsOnly = text.replace(/\D/g, '');
     if (!digitsOnly) {
       setCodSubmittedText('');
@@ -140,7 +159,7 @@ export const EndShiftModal = () => {
         start_time: result.shift?.startTime || prev?.start_time || new Date().toISOString(),
         end_time: result.shift?.endTime || new Date().toISOString(),
         status: 'PENDING_SETTLEMENT',
-        cod_collected: result.summary?.codCollected ?? systemCod,
+        cod_collected: result.summary?.codCollected ?? collectedCod,
         cod_submitted: numericSubmitted,
       }));
 
@@ -178,18 +197,32 @@ export const EndShiftModal = () => {
   const handleConfirm = () => {
     if (isSubmitting) return;
 
-    if (!hasEnteredCod) {
-      toast.warning('Chưa nhập số tiền', 'Vui lòng nhập số tiền COD thực tế bạn nộp về két thủ quỹ.');
-      Alert.alert('Chưa nhập số tiền', 'Vui lòng nhập số tiền COD thực tế bạn nộp về két thủ quỹ.');
+    const validation = validateEndShiftSubmission({
+      hasEnteredCod,
+      shiftDiscrepancy: codDifference,
+      notes,
+    });
+    if (!validation.valid) {
+      setValidationError(validation.errorMessage || 'Dữ liệu đóng ca chưa hợp lệ.');
+      toast.warning(
+        validation.errorTitle || 'Thiếu thông tin',
+        validation.errorMessage || 'Vui lòng kiểm tra lại số tiền và lý do giải trình.',
+      );
+      Alert.alert(
+        validation.errorTitle || 'Thiếu thông tin',
+        validation.errorMessage || 'Vui lòng kiểm tra lại số tiền và lý do giải trình.',
+      );
       return;
     }
 
+    setValidationError(null);
+
     if (codDifference !== 0) {
       const isDeficit = codDifference > 0;
-      const title = isDeficit ? '⚠️ CẢNH BÁO NỘP THIẾU TIỀN COD' : 'Xác nhận chênh lệch COD (Dư tiền)';
+      const title = isDeficit ? '⚠️ CẢNH BÁO NỘP THIẾU TIỀN COD' : 'Xác nhận chênh lệch COD (Nộp vượt)';
       const message = isDeficit
-        ? `Số tiền thực nộp đang THIẾU ${formatVnd(codDifference)} so với tiền hệ thống ghi nhận (${formatVnd(systemCod)}).\n\nBạn có chắc chắn muốn nộp thiếu và gửi yêu cầu đóng ca không? Vui lòng ghi chú giải trình rõ ràng cho thủ quỹ.`
-        : `Số tiền thực nộp đang DƯ ${formatVnd(Math.abs(codDifference))} so với tiền hệ thống ghi nhận (${formatVnd(systemCod)}).\n\nBạn có chắc chắn muốn xác nhận đóng ca với số tiền này không?`;
+        ? `Số tiền thực nộp đang ${discrepancyDisplay.label} so với COD đã thu qua POD (${formatVnd(collectedCod)}).\n\nLý do giải trình: "${notes.trim()}"\n\nBạn có chắc chắn muốn gửi yêu cầu đóng ca với số tiền này không?`
+        : `Số tiền thực nộp đang ${discrepancyDisplay.label} so với COD đã thu qua POD (${formatVnd(collectedCod)}).\n\nLý do giải trình: "${notes.trim()}"\n\nBạn có chắc chắn muốn xác nhận đóng ca không?`;
 
       Alert.alert(title, message, [
         { text: 'Kiểm tra lại', style: 'cancel' },
@@ -197,12 +230,12 @@ export const EndShiftModal = () => {
           text: isDeficit ? 'Xác nhận nộp thiếu' : 'Xác nhận nộp dư',
           style: isDeficit ? 'destructive' : 'default',
           onPress: () => {
-            void executeCloseShift();
+            executeCloseShift();
           },
         },
       ]);
     } else {
-      void executeCloseShift();
+      executeCloseShift();
     }
   };
 
@@ -244,16 +277,48 @@ export const EndShiftModal = () => {
             <Text style={TYPOGRAPHY.title}>Đối soát COD Cuối ca</Text>
 
             <View style={styles.codRow}>
-              <Text style={TYPOGRAPHY.bodySecondary}>Tiền mặt hệ thống ghi nhận</Text>
-              <Text style={styles.systemCodText}>
-                {systemCod.toLocaleString('vi-VN')} VND
+              <Text style={TYPOGRAPHY.bodySecondary}>1. COD dự kiến phải thu</Text>
+              <Text style={styles.codSecondaryVal} testID="endshift-expected-cod">
+                {formatVnd(expectedCod)}
               </Text>
             </View>
 
-            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8, fontWeight: '600', fontSize: 14 }]}>
-              Tiền mặt thực tế nộp về két thủ quỹ <Text style={{ color: COLORS.danger }}>*</Text>
+            <View style={styles.codRow}>
+              <Text style={TYPOGRAPHY.bodySecondary}>2. COD thực tế đã thu qua POD</Text>
+              <Text style={styles.systemCodText} testID="endshift-collected-cod">
+                {formatVnd(collectedCod)}
+              </Text>
+            </View>
+
+            <View style={styles.codRow}>
+              <Text style={TYPOGRAPHY.bodySecondary}>3. Thu thiếu tại POD (Shortfall)</Text>
+              <Text
+                style={[
+                  styles.codSecondaryVal,
+                  podShortfall > 0 ? styles.codDangerText : styles.codOkText,
+                ]}
+                testID="endshift-pod-shortfall"
+              >
+                {podShortfall > 0
+                  ? `-${formatVnd(podShortfall)} (${shortfallOrdersCount} đơn)`
+                  : '0 ₫ (0 đơn)'}
+              </Text>
+            </View>
+
+            {shortfallOrdersCount > 0 && (
+              <View style={styles.podShortfallNotice} testID="endshift-shortfall-banner">
+                <AlertTriangle color={COLORS.danger} size={16} style={styles.inlineIcon} />
+                <Text style={styles.podShortfallNoticeText}>
+                  {`Ca hiện có ${shortfallOrdersCount} đơn thu thiếu COD (${formatVnd(podShortfall)}) ở trạng thái SHORTFALL_PENDING_REVIEW. Tài xế không thể tự sửa COD đã thu.`}
+                </Text>
+              </View>
+            )}
+
+            <Text style={styles.inputFieldLabel}>
+              4. Tiền mặt thực tế nộp về két thủ quỹ <Text style={styles.requiredMark}>*</Text>
             </Text>
             <TextInput
+              testID="input-cod-submitted"
               style={[
                 styles.input,
                 hasEnteredCod &&
@@ -264,15 +329,17 @@ export const EndShiftModal = () => {
                     : styles.inputSurplus),
               ]}
               keyboardType="numeric"
-              placeholder="Nhập số tiền thực nộp (VND)"
+              placeholder="Nhập số tiền thực nộp (VNĐ)"
               placeholderTextColor="#94A3B8"
               value={codSubmittedText}
               onChangeText={handleCodInputChange}
+              editable={!isSubmitting}
             />
 
             {/* Realtime Difference Indicator */}
             {hasEnteredCod && (
               <View
+                testID="endshift-discrepancy-badge"
                 style={[
                   styles.diffBadge,
                   codDifference === 0
@@ -284,23 +351,23 @@ export const EndShiftModal = () => {
               >
                 {codDifference === 0 ? (
                   <>
-                    <CheckCircle2 color={COLORS.success} size={16} style={{ marginRight: 8 }} />
+                    <CheckCircle2 color={COLORS.success} size={16} style={styles.inlineIcon} />
                     <Text style={[styles.diffText, { color: COLORS.success }]}>
-                      Khớp hoàn toàn với hệ thống (0 VND)
+                      5. Chênh lệch nộp ca: {discrepancyDisplay.label}
                     </Text>
                   </>
                 ) : codDifference > 0 ? (
                   <>
-                    <AlertCircle color={COLORS.danger} size={16} style={{ marginRight: 8 }} />
-                    <Text style={[styles.diffText, { color: COLORS.danger, fontWeight: '700' }]}>
-                      Cảnh báo: Thiếu {formatVnd(codDifference)} so với hệ thống
+                    <AlertCircle color={COLORS.danger} size={16} style={styles.inlineIcon} />
+                    <Text style={[styles.diffText, styles.diffTextDeficit]}>
+                      5. Chênh lệch nộp ca: {discrepancyDisplay.label}
                     </Text>
                   </>
                 ) : (
                   <>
-                    <Info color="#2563EB" size={16} style={{ marginRight: 8 }} />
-                    <Text style={[styles.diffText, { color: '#2563EB' }]}>
-                      Dư {formatVnd(codDifference)} so với hệ thống
+                    <Info color="#2563EB" size={16} style={styles.inlineIcon} />
+                    <Text style={[styles.diffText, styles.diffTextSurplus]}>
+                      5. Chênh lệch nộp ca: {discrepancyDisplay.label}
                     </Text>
                   </>
                 )}
@@ -310,31 +377,55 @@ export const EndShiftModal = () => {
             {/* Red Warning Card when driver enters deficient COD */}
             {hasEnteredCod && codDifference > 0 && (
               <View style={styles.deficitBanner}>
-                <AlertTriangle color={COLORS.danger} size={18} style={{ marginRight: 10, marginTop: 2 }} />
-                <View style={{ flex: 1 }}>
+                <AlertTriangle color={COLORS.danger} size={18} style={styles.deficitIcon} />
+                <View style={styles.flexOne}>
                   <Text style={styles.deficitTitle}>
                     CẢNH BÁO NỘP THIẾU TIỀN COD
                   </Text>
                   <Text style={styles.deficitBody}>
-                    Hệ thống yêu cầu nộp <Text style={{ fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatVnd(systemCod)}</Text>, bạn nhập <Text style={{ fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatVnd(numericSubmitted)}</Text>. Chênh lệch thiếu <Text style={{ fontWeight: '700', color: COLORS.danger, fontVariant: ['tabular-nums'] }}>{formatVnd(codDifference)}</Text>. Vui lòng ghi rõ lý do chênh lệch vào ô giải trình bên dưới.
+                    COD đã thu qua POD là{' '}
+                    <Text style={styles.boldTabular}>{formatVnd(collectedCod)}</Text>, bạn khai báo nộp{' '}
+                    <Text style={styles.boldTabular}>{formatVnd(numericSubmitted)}</Text>. Chênh lệch:{' '}
+                    <Text style={[styles.boldTabular, styles.codDangerText]}>
+                      {discrepancyDisplay.label}
+                    </Text>
+                    . Bắt buộc nhập lý do giải trình rõ ràng bên dưới.
                   </Text>
                 </View>
               </View>
             )}
 
-            <Text style={[TYPOGRAPHY.body, { marginTop: 16, marginBottom: 8, fontSize: 14, fontWeight: '600' }]}>
-              Ghi chú giải trình {codDifference !== 0 && <Text style={{ color: COLORS.danger }}>(Khuyên dùng khi có chênh lệch)</Text>}
+            <Text style={styles.inputFieldLabel}>
+              Lý do giải trình{' '}
+              {hasEnteredCod && codDifference !== 0 ? (
+                <Text style={styles.requiredMark}>* (Bắt buộc khi có chênh lệch)</Text>
+              ) : (
+                <Text style={styles.optionalMark}>(Tùy chọn khi khớp 0 ₫)</Text>
+              )}
             </Text>
             <TextInput
-              style={styles.textArea}
-              placeholder="Giải thích lý do chênh lệch hoặc ghi chú bàn giao..."
+              testID="input-shift-notes"
+              style={[
+                styles.textArea,
+                validationError && hasEnteredCod && codDifference !== 0 ? styles.inputMissing : null,
+              ]}
+              placeholder="Nhập lý do chênh lệch hoặc ghi chú bàn giao (tối thiểu 5 ký tự khi lệch)..."
               placeholderTextColor="#94A3B8"
               multiline
               numberOfLines={3}
               value={notes}
-              onChangeText={setNotes}
+              onChangeText={(val) => {
+                setNotes(val);
+                if (validationError) setValidationError(null);
+              }}
+              editable={!isSubmitting}
               textAlignVertical="top"
             />
+            {validationError && (
+              <Text style={styles.validationErrorText} testID="endshift-validation-error">
+                {validationError}
+              </Text>
+            )}
           </View>
 
           {/* Pending stops warning */}
@@ -367,6 +458,7 @@ export const EndShiftModal = () => {
           <Text style={styles.backButtonText}>QUAY LẠI</Text>
         </TouchableOpacity>
         <TouchableOpacity
+          testID="btn-confirm-close-shift"
           style={[
             COMMON_STYLES.primaryButton,
             styles.confirmShiftBtn,
@@ -575,5 +667,78 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.textSecondary,
     letterSpacing: 0.3,
+  },
+  codSecondaryVal: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  codDangerText: {
+    color: COLORS.danger,
+  },
+  codOkText: {
+    color: COLORS.success,
+  },
+  podShortfallNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 10,
+  },
+  podShortfallNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#991B1B',
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+  inputFieldLabel: {
+    marginTop: 16,
+    marginBottom: 8,
+    fontWeight: '600',
+    fontSize: 14,
+    color: COLORS.textPrimary,
+  },
+  requiredMark: {
+    color: COLORS.danger,
+    fontWeight: '700',
+  },
+  optionalMark: {
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+    fontSize: 12,
+  },
+  inlineIcon: {
+    marginRight: 8,
+  },
+  deficitIcon: {
+    marginRight: 10,
+    marginTop: 2,
+  },
+  flexOne: {
+    flex: 1,
+  },
+  boldTabular: {
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  diffTextDeficit: {
+    color: COLORS.danger,
+    fontWeight: '700',
+  },
+  diffTextSurplus: {
+    color: '#2563EB',
+    fontWeight: '700',
+  },
+  validationErrorText: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.danger,
   },
 });

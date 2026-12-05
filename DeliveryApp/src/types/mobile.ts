@@ -98,6 +98,8 @@ export type Order = {
   insurance_fee?: number;
   fee_payer?: FeePayer;
   driver_collect_amount?: number;
+  cod_settlement_status?: string;
+  shortfall_amount?: number;
   weight_kg?: number;
   volume_m3?: number;
   status: 'PENDING' | 'DELIVERED' | 'FAILED' | 'RESCHEDULED' | 'IN_TRANSIT';

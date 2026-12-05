@@ -34,9 +34,10 @@ import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { compressImageUnder1MB } from '../../lib/imageCompressor';
 import { enqueue, persistPhotoForOffline } from '../../lib/offlineQueue';
 import { getOrderDriverCollectAmount } from '../../types/mobile';
+import { buildPodCompletionMessage } from '../../utils/codUtils';
 
 export const PODCompletionScreen = () => {
-  const { stops, refreshRoute } = useAppContext();
+  const { stops, refreshRoute, refreshShift } = useAppContext();
   const { token, logout } = useAuth();
   const toast = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<TaskStackParamList>>();
@@ -159,21 +160,28 @@ export const PODCompletionScreen = () => {
       );
 
       if (res.success) {
-        await refreshRoute();
-        toast.success(
-          'Giao hàng thành công!',
-          `Đơn ${stop.order.code} đã hoàn tất. COD: ${finalAmount.toLocaleString('vi-VN')} ₫`,
-        );
-        Alert.alert(
-          'Giao hàng thành công! 🎉',
-          `Đã ghi nhận minh chứng cho đơn ${stop.order.code}.\nCOD đã thu: ${finalAmount.toLocaleString('vi-VN')} ₫`,
-          [
-            {
-              text: 'Xong',
-              onPress: () => navigation.navigate('StopList'),
-            },
-          ],
-        );
+        await Promise.all([
+          refreshRoute(),
+          typeof refreshShift === 'function' ? refreshShift() : Promise.resolve(),
+        ]);
+        const completionNotice = buildPodCompletionMessage({
+          orderCode: stop.order.code,
+          collectedAmount: finalAmount,
+          expectedAmount: res.data?.expectedCollectAmount ?? expectedCod,
+          codSettlementStatus: res.data?.codSettlementStatus,
+          shortfallAmount: res.data?.shortfallAmount,
+        });
+        if (completionNotice.isShortfall) {
+          toast.warning(completionNotice.toastTitle, completionNotice.toastMessage);
+        } else {
+          toast.success(completionNotice.toastTitle, completionNotice.toastMessage);
+        }
+        Alert.alert(completionNotice.alertTitle, completionNotice.alertMessage, [
+          {
+            text: 'Xong',
+            onPress: () => navigation.navigate('StopList'),
+          },
+        ]);
       }
     } catch (err: unknown) {
       if (isApiError(err)) {
