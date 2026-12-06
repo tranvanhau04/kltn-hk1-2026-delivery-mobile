@@ -102,6 +102,8 @@ export type Order = {
   shortfall_amount?: number;
   weight_kg?: number;
   volume_m3?: number;
+  shop_name?: string | null;
+  item_name?: string | null;
   status: 'PENDING' | 'DELIVERED' | 'FAILED' | 'RESCHEDULED' | 'IN_TRANSIT';
   rescheduled_date?: string | null;
   failure_reason?: string | null;

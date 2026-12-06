@@ -70,6 +70,10 @@ export interface ApiRouteOrder {
   shortfallAmount?: number;
   weightKg?: number;
   volumeM3?: number;
+  itemName?: string | null;
+  customer?: {
+    fullName?: string | null;
+  } | null;
   status: string;
   rescheduledDate?: string | null;
   failureReason?: string | null;

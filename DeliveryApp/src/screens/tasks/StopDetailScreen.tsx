@@ -135,6 +135,8 @@ export const StopDetailScreen = () => {
                     : 0,
                 weight_kg: Number(rawApiOrder?.weightKg) || undefined,
                 volume_m3: Number(rawApiOrder?.volumeM3) || undefined,
+                shop_name: rawApiOrder?.customer?.fullName?.trim() || null,
+                item_name: rawApiOrder?.itemName?.trim() || null,
                 status: (apiStop.status === 'PENDING' && !rescheduledDate
                   ? 'IN_TRANSIT'
                   : apiStop.order?.status === 'DELIVERED'
@@ -570,6 +572,16 @@ export const StopDetailScreen = () => {
             </View>
             <View style={{ marginLeft: 10, flex: 1 }}>
               <Text style={styles.infoTitleText}>Kiện hàng</Text>
+              {(stop.order.shop_name || stop.order.item_name) ? (
+                <Text
+                  style={[TYPOGRAPHY.bodySecondary, { marginTop: 2, color: '#334155' }]}
+                  numberOfLines={2}
+                >
+                  {stop.order.shop_name
+                    ? `Người gửi: ${stop.order.shop_name}${stop.order.item_name ? ` • ${stop.order.item_name}` : ''}`
+                    : `Mặt hàng: ${stop.order.item_name}`}
+                </Text>
+              ) : null}
               {(stop.order.weight_kg || stop.order.volume_m3) ? (
                 <Text style={[TYPOGRAPHY.bodySecondary, { fontVariant: ['tabular-nums'], marginTop: 2 }]}>
                   {stop.order.weight_kg ? `${stop.order.weight_kg} kg` : ''}

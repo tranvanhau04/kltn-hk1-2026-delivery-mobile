@@ -133,6 +133,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
                   : 0,
               weight_kg: Number((rawOrder as any)?.weightKg) || undefined,
               volume_m3: Number((rawOrder as any)?.volumeM3) || undefined,
+              shop_name: rawOrder?.customer?.fullName?.trim() || null,
+              item_name: rawOrder?.itemName?.trim() || null,
               status: finalOrderStatus,
               rescheduled_date: rescheduledDate,
               failure_reason: failureReason,
