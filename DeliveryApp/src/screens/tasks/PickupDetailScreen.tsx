@@ -28,6 +28,7 @@ import {
   Phone,
   Play,
   Truck,
+  User,
   XCircle,
 } from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -474,6 +475,46 @@ export const PickupDetailScreen = () => {
           </TouchableOpacity>
         </View>
 
+        {/* Receiver / Delivery Destination Card */}
+        {order ? (
+          <View style={[COMMON_STYLES.card, { marginTop: SIZES.padding_md }]}>
+            <View style={styles.rowHeader}>
+              <User color={COLORS.primary} size={18} />
+              <Text style={[TYPOGRAPHY.title, { marginLeft: 8 }]}>Người nhận (Điểm giao)</Text>
+            </View>
+            <View style={styles.contactRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.personName}>{order.receiverName || 'Người nhận'}</Text>
+                <Text style={TYPOGRAPHY.bodySecondary}>
+                  {order.receiverPhone || 'Chưa có SĐT người nhận'}
+                </Text>
+              </View>
+              {order.receiverPhone ? (
+                <View style={styles.contactBtns}>
+                  <TouchableOpacity
+                    style={[styles.circleBtn, { backgroundColor: '#16A34A' }]}
+                    onPress={() => handleCall(order.receiverPhone)}
+                  >
+                    <Phone color="#FFF" size={18} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.circleBtn, { backgroundColor: '#2563EB' }]}
+                    onPress={() => handleSms(order.receiverPhone)}
+                  >
+                    <MessageCircle color="#FFF" size={18} />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+            <View style={styles.addressBox}>
+              <MapPin color="#0F766E" size={18} style={{ marginTop: 2 }} />
+              <Text style={styles.addressText}>
+                {order.deliveryAddress || 'Chưa có địa chỉ giao hàng'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
         {/* Target Hub Card */}
         <View style={[COMMON_STYLES.card, { marginTop: SIZES.padding_md }]}>
           <View style={styles.rowHeader}>
@@ -504,24 +545,58 @@ export const PickupDetailScreen = () => {
           )}
         </View>
 
-        {/* Parcel Summary */}
+        {/* Parcel & Order Full Summary */}
         <View style={[COMMON_STYLES.card, { marginTop: SIZES.padding_md }]}>
           <View style={styles.rowHeader}>
             <Package color={COLORS.textSecondary} size={18} />
-            <Text style={[TYPOGRAPHY.title, { marginLeft: 8 }]}>Thông tin kiện hàng</Text>
+            <Text style={[TYPOGRAPHY.title, { marginLeft: 8 }]}>Chi tiết đơn hàng &amp; Cước phí</Text>
+          </View>
+          <View style={styles.metaLine}>
+            <Text style={styles.metaKey}>Mã vận đơn:</Text>
+            <Text style={styles.metaVal}>{order?.code || '—'}</Text>
+          </View>
+          <View style={styles.metaLine}>
+            <Text style={styles.metaKey}>Gói dịch vụ:</Text>
+            <Text style={styles.metaVal}>
+              {order?.serviceType === 'EXPRESS' ? 'Hỏa tốc (EXPRESS)' : 'Tiêu chuẩn (STANDARD)'}
+            </Text>
+          </View>
+          <View style={styles.metaLine}>
+            <Text style={styles.metaKey}>Người trả cước:</Text>
+            <Text style={styles.metaVal}>
+              {order?.feePayer === 'RECEIVER' ? 'Người nhận trả ship' : 'Shop trả ship'}
+            </Text>
           </View>
           <View style={styles.metaLine}>
             <Text style={styles.metaKey}>Tên hàng:</Text>
             <Text style={styles.metaVal}>{order?.itemName || 'Kiện hàng tiêu chuẩn'}</Text>
           </View>
           <View style={styles.metaLine}>
-            <Text style={styles.metaKey}>Khối lượng:</Text>
-            <Text style={styles.metaVal}>{order?.weightKg ?? 0} kg</Text>
+            <Text style={styles.metaKey}>Khối lượng / Thể tích:</Text>
+            <Text style={styles.metaVal}>
+              {order?.weightKg ?? 0} kg
+              {order?.volumeM3 ? ` · ${order.volumeM3} m³` : ''}
+            </Text>
           </View>
           <View style={styles.metaLine}>
             <Text style={styles.metaKey}>Tiền COD:</Text>
-            <Text style={[styles.metaVal, { color: COLORS.primary }]}>
+            <Text style={styles.metaVal}>
               {(order?.codAmount ?? 0).toLocaleString('vi-VN')} ₫
+            </Text>
+          </View>
+          <View style={styles.metaLine}>
+            <Text style={styles.metaKey}>Cước vận chuyển:</Text>
+            <Text style={styles.metaVal}>
+              {(order?.deliveryFee ?? 0).toLocaleString('vi-VN')} ₫
+              {order?.insuranceFee && order.insuranceFee > 0
+                ? ` (+BH ${order.insuranceFee.toLocaleString('vi-VN')} ₫)`
+                : ''}
+            </Text>
+          </View>
+          <View style={styles.metaLine}>
+            <Text style={styles.metaKey}>Tổng thu người nhận:</Text>
+            <Text style={[styles.metaVal, { color: COLORS.primary }]}>
+              {(order?.driverCollectAmount ?? order?.codAmount ?? 0).toLocaleString('vi-VN')} ₫
             </Text>
           </View>
           {order?.notes ? (

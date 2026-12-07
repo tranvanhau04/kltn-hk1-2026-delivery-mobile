@@ -112,9 +112,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(parsedUser);
 
         // If this user is a driver, fetch their driver profile
-        if (parsedUser.role === 'DRIVER') {
-          await loadDriverProfile(parsedUser.id, storedToken);
+        if (parsedUser.role !== 'DRIVER') {
+          await clearStorage();
+          setAccessToken(null);
+          setUser(null);
+          setDriverProfile(null);
+          return;
         }
+        await loadDriverProfile(parsedUser.id, storedToken);
       }
     } catch (err) {
       // Token corrupt or expired — force re-login
@@ -133,6 +138,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = useCallback(async (email: string, password: string) => {
     const response: ApiLoginResponse = await loginApi(email, password);
 
+    if (response.user?.role !== 'DRIVER') {
+      await clearStorage();
+      setAccessToken(null);
+      setUser(null);
+      setDriverProfile(null);
+      throw new Error('Ứng dụng này chỉ dành cho tài xế');
+    }
+
     // Save tokens + user to SecureStore
     await SecureStore.setItemAsync(STORE_KEY_ACCESS, response.accessToken);
     await SecureStore.setItemAsync(STORE_KEY_REFRESH, response.refreshToken);
@@ -141,11 +154,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setAccessToken(response.accessToken);
     setUser(response.user);
 
-    // If driver, fetch profile (vehicle info, shift status)
-    if (response.user.role === 'DRIVER') {
-      await loadDriverProfile(response.user.id, response.accessToken);
-    }
-  }, [loadDriverProfile]);
+    // Fetch driver profile (vehicle info, shift status)
+    await loadDriverProfile(response.user.id, response.accessToken);
+  }, [loadDriverProfile, clearStorage]);
 
   // ─── Logout ──────────────────────────────────────────────────────────────────
   const logout = useCallback(async () => {

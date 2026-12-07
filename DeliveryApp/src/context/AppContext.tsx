@@ -133,7 +133,27 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
                   : 0,
               weight_kg: Number((rawOrder as any)?.weightKg) || undefined,
               volume_m3: Number((rawOrder as any)?.volumeM3) || undefined,
-              shop_name: rawOrder?.customer?.fullName?.trim() || null,
+              shop_name:
+                (rawOrder as any)?.senderName?.trim() ||
+                rawOrder?.customer?.fullName?.trim() ||
+                null,
+              sender_name:
+                (rawOrder as any)?.senderName?.trim() ||
+                rawOrder?.customer?.fullName?.trim() ||
+                null,
+              sender_phone:
+                (rawOrder as any)?.senderPhone?.trim() ||
+                (rawOrder?.customer as any)?.phone?.trim() ||
+                null,
+              pickup_address: (rawOrder as any)?.pickupAddress?.trim() || null,
+              service_type: (rawOrder as any)?.serviceType || null,
+              pickup_method: (rawOrder as any)?.pickupMethod || null,
+              declared_value:
+                (rawOrder as any)?.declaredValue !== undefined &&
+                (rawOrder as any)?.declaredValue !== null
+                  ? Number((rawOrder as any).declaredValue)
+                  : undefined,
+              notes: (rawOrder as any)?.notes?.trim() || null,
               item_name: rawOrder?.itemName?.trim() || null,
               status: finalOrderStatus,
               rescheduled_date: rescheduledDate,
