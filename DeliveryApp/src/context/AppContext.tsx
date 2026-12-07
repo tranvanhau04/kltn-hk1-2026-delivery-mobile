@@ -50,6 +50,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [isLoadingPickups, setIsLoadingPickups] = useState(false);
 
   const refreshRoute = useCallback(async (overrideDriverId?: string) => {
+    if (!overrideDriverId && (!token || !user?.id)) {
+      setRoute(null);
+      setStops([]);
+      setPolylineCoords([]);
+      return;
+    }
     const driverId = overrideDriverId || user?.id || ACTIVE_DRIVER_ID;
     setIsLoadingRoute(true);
     try {
