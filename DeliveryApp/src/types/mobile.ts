@@ -70,6 +70,7 @@ export type PickupTaskItem = {
     deliveryAddress: string;
     itemName: string | null;
     weightKg: number;
+    volumeM3?: number;
     codAmount: number;
     deliveryFee: number;
     insuranceFee: number;
@@ -103,6 +104,13 @@ export type Order = {
   weight_kg?: number;
   volume_m3?: number;
   shop_name?: string | null;
+  sender_name?: string | null;
+  sender_phone?: string | null;
+  pickup_address?: string | null;
+  service_type?: string | null;
+  pickup_method?: string | null;
+  declared_value?: number;
+  notes?: string | null;
   item_name?: string | null;
   status: 'PENDING' | 'DELIVERED' | 'FAILED' | 'RESCHEDULED' | 'IN_TRANSIT';
   rescheduled_date?: string | null;

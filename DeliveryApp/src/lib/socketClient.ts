@@ -27,9 +27,13 @@ const PRODUCTION_SOCKET_URL =
   'https://kltn-hk1-2026-delivery-backend-production.up.railway.app';
 
 function resolveSocketUrl(): string {
-  const envUrl = process.env.EXPO_PUBLIC_SOCKET_URL?.trim();
-  if (envUrl) {
-    return envUrl.replace(/\/+$/, '');
+  const envSocketUrl = process.env.EXPO_PUBLIC_SOCKET_URL?.trim();
+  if (envSocketUrl) {
+    return envSocketUrl.replace(/\/+$/, '');
+  }
+  const envApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envApiUrl) {
+    return envApiUrl.replace(/\/api\/?$/i, '').replace(/\/+$/, '');
   }
   return PRODUCTION_SOCKET_URL;
 }
