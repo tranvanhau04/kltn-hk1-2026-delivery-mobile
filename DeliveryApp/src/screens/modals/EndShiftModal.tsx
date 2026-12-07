@@ -35,7 +35,16 @@ import {
 } from '../../utils/codUtils';
 
 export const EndShiftModal = () => {
-  const { shift, shiftSummary: contextSummary, stops, setDriver, setShift, refreshShift } = useAppContext();
+  const {
+    shift,
+    shiftSummary: contextSummary,
+    stops,
+    setDriver,
+    setShift,
+    refreshShift,
+    refreshRoute,
+    refreshPickups,
+  } = useAppContext();
   const { token, refreshDriverProfile } = useAuth();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const toast = useToast();
@@ -164,8 +173,12 @@ export const EndShiftModal = () => {
       }));
 
       try {
-        await refreshDriverProfile();
-        await refreshShift();
+        await Promise.allSettled([
+          refreshDriverProfile(),
+          refreshShift(),
+          typeof refreshRoute === 'function' ? refreshRoute() : Promise.resolve(),
+          typeof refreshPickups === 'function' ? refreshPickups() : Promise.resolve(),
+        ]);
       } catch {
         // Non-blocking refresh
       }

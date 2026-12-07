@@ -61,6 +61,26 @@ const QUICK_FAIL_REASONS = [
   'Địa chỉ lấy hàng không chính xác',
 ];
 
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  CREATED: 'Chờ xác nhận',
+  CONFIRMED: 'Đã xác nhận',
+  PICKUP_ASSIGNED: 'Chờ lấy hàng',
+  PICKING_UP: 'Đang đến lấy',
+  PICKED_UP: 'Đã lấy hàng',
+  AT_HUB: 'Đã nhập bưu cục',
+  READY_FOR_TRANSFER: 'Chờ trung chuyển',
+  IN_TRANSFER: 'Đang trung chuyển',
+  NEW: 'Sẵn sàng giao',
+  ASSIGNED: 'Đã phân công',
+  IN_TRANSIT: 'Đang giao',
+  DELIVERED: 'Giao thành công',
+  FAILED: 'Giao thất bại',
+  RESCHEDULED: 'Hẹn giao lại',
+  RETURNING: 'Đang hoàn hàng',
+  RETURNED: 'Đã hoàn hàng',
+  CANCELLED: 'Đã hủy',
+};
+
 export function getPickupStatusMeta(status: PickupTaskStatus): {
   label: string;
   color: string;
@@ -422,7 +442,10 @@ export const PickupDetailScreen = () => {
           </View>
           {order?.status && (
             <Text style={styles.orderStatusHint}>
-              Trạng thái đơn hàng hiện tại: <Text style={{ fontWeight: '700' }}>{order.status}</Text>
+              Trạng thái đơn hàng hiện tại:{' '}
+              <Text style={{ fontWeight: '700' }}>
+                {ORDER_STATUS_LABELS[order.status] ?? order.status}
+              </Text>
             </Text>
           )}
           {task.failureReason && (

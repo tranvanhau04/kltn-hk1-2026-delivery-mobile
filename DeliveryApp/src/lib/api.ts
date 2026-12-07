@@ -394,10 +394,35 @@ export async function postDriverLocation(
   lng: number,
   speed?: number,
   heading?: number,
+  token?: string,
 ): Promise<void> {
+  const safeSpeed =
+    typeof speed === 'number' && Number.isFinite(speed) && speed >= 0 && speed <= 300
+      ? speed
+      : undefined;
+  const safeHeading =
+    typeof heading === 'number' && Number.isFinite(heading) && heading >= 0 && heading <= 360
+      ? heading
+      : undefined;
+  const body = JSON.stringify({
+    driverId,
+    lat,
+    lng,
+    ...(safeSpeed !== undefined ? { speed: safeSpeed } : {}),
+    ...(safeHeading !== undefined ? { heading: safeHeading } : {}),
+  });
+
+  if (token) {
+    await apiFetchAuth<unknown>('/driver/location', token, {
+      method: 'POST',
+      body,
+    });
+    return;
+  }
+
   await apiFetch<unknown>('/driver/location', {
     method: 'POST',
-    body: JSON.stringify({ driverId, lat, lng, speed, heading }),
+    body,
   });
 }
 
@@ -460,6 +485,7 @@ export interface ApiCloseShiftResponse {
     codCollected: number;
     codSubmitted: number;
     codDifference: number;
+    releasedPickupsCount?: number;
     pendingStopsWarning: string | null;
   };
 }
