@@ -15,6 +15,8 @@ import {
   Clock,
   Calendar,
   AlertCircle,
+  Store,
+  FileText,
 } from 'lucide-react-native';
 import { CompositeNavigationProp, useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -27,7 +29,8 @@ import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
 import { markStopArrivedApi, fetchStopDetailApi, ApiError, resolveMediaUrl } from '../../lib/api';
-import { Stop, isNavigationDisabled } from '../../types/mobile';
+import { Stop, isNavigationDisabled, getOrderDriverCollectAmount } from '../../types/mobile';
+import { getCodSettlementStatusMeta, formatVnd } from '../../utils/codUtils';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
 import { getQueue } from '../../lib/offlineQueue';
@@ -113,8 +116,48 @@ export const StopDetailScreen = () => {
                 lat: Number.isFinite(parsedApiLat) && parsedApiLat !== 0 ? parsedApiLat : 0,
                 lng: Number.isFinite(parsedApiLng) && parsedApiLng !== 0 ? parsedApiLng : 0,
                 cod_amount: Number(apiStop.order?.codAmount) || 0,
+                delivery_fee:
+                  rawApiOrder?.deliveryFee !== undefined && rawApiOrder?.deliveryFee !== null
+                    ? Number(rawApiOrder.deliveryFee)
+                    : undefined,
+                insurance_fee:
+                  rawApiOrder?.insuranceFee !== undefined && rawApiOrder?.insuranceFee !== null
+                    ? Number(rawApiOrder.insuranceFee)
+                    : undefined,
+                fee_payer: rawApiOrder?.feePayer,
+                driver_collect_amount:
+                  rawApiOrder?.driverCollectAmount !== undefined &&
+                  rawApiOrder?.driverCollectAmount !== null
+                    ? Number(rawApiOrder.driverCollectAmount)
+                    : Number(apiStop.order?.codAmount) || 0,
+                cod_settlement_status: rawApiOrder?.codSettlementStatus,
+                shortfall_amount:
+                  rawApiOrder?.shortfallAmount !== undefined && rawApiOrder?.shortfallAmount !== null
+                    ? Number(rawApiOrder.shortfallAmount)
+                    : 0,
                 weight_kg: Number(rawApiOrder?.weightKg) || undefined,
                 volume_m3: Number(rawApiOrder?.volumeM3) || undefined,
+                shop_name:
+                  rawApiOrder?.senderName?.trim() ||
+                  rawApiOrder?.customer?.fullName?.trim() ||
+                  null,
+                sender_name:
+                  rawApiOrder?.senderName?.trim() ||
+                  rawApiOrder?.customer?.fullName?.trim() ||
+                  null,
+                sender_phone:
+                  rawApiOrder?.senderPhone?.trim() ||
+                  rawApiOrder?.customer?.phone?.trim() ||
+                  null,
+                pickup_address: rawApiOrder?.pickupAddress?.trim() || null,
+                service_type: rawApiOrder?.serviceType || null,
+                pickup_method: rawApiOrder?.pickupMethod || null,
+                declared_value:
+                  rawApiOrder?.declaredValue !== undefined && rawApiOrder?.declaredValue !== null
+                    ? Number(rawApiOrder.declaredValue)
+                    : undefined,
+                notes: rawApiOrder?.notes?.trim() || null,
+                item_name: rawApiOrder?.itemName?.trim() || null,
                 status: (apiStop.status === 'PENDING' && !rescheduledDate
                   ? 'IN_TRANSIT'
                   : apiStop.order?.status === 'DELIVERED'
@@ -149,6 +192,13 @@ export const StopDetailScreen = () => {
           lng: detailData.order.lng || contextStop?.order?.lng || 0,
           weight_kg: detailData.order.weight_kg ?? contextStop?.order?.weight_kg,
           volume_m3: detailData.order.volume_m3 ?? contextStop?.order?.volume_m3,
+          sender_name: detailData.order.sender_name ?? contextStop?.order?.sender_name,
+          sender_phone: detailData.order.sender_phone ?? contextStop?.order?.sender_phone,
+          pickup_address: detailData.order.pickup_address ?? contextStop?.order?.pickup_address,
+          service_type: detailData.order.service_type ?? contextStop?.order?.service_type,
+          pickup_method: detailData.order.pickup_method ?? contextStop?.order?.pickup_method,
+          declared_value: detailData.order.declared_value ?? contextStop?.order?.declared_value,
+          notes: detailData.order.notes ?? contextStop?.order?.notes,
         },
       }
     : contextStop;
@@ -237,17 +287,27 @@ export const StopDetailScreen = () => {
   const rescheduleReason = stop.failure_reason || stop.order?.failure_reason;
   const confirmedAtText = formatRecordedTime(stop.confirmed_at || stop.order?.confirmed_at);
 
-  const handleCall = () => {
-    Linking.openURL(`tel:${stop.order.receiver_phone}`).catch(() => {
+  const handleCallPhone = (phone?: string | null) => {
+    const clean = (phone || '').replace(/[^0-9+]/g, '');
+    if (!clean) {
+      Alert.alert('Không có số điện thoại', 'Chưa có số điện thoại liên hệ.');
+      return;
+    }
+    Linking.openURL(`tel:${clean}`).catch(() => {
       Alert.alert('Lỗi', 'Không thể mở ứng dụng gọi điện');
     });
   };
 
-  const handleSMS = () => {
-    Linking.openURL(`sms:${stop.order.receiver_phone}`).catch(() => {
+  const handleSmsPhone = (phone?: string | null) => {
+    const clean = (phone || '').replace(/[^0-9+]/g, '');
+    if (!clean) return;
+    Linking.openURL(`sms:${clean}`).catch(() => {
       Alert.alert('Lỗi', 'Không thể mở ứng dụng nhắn tin');
     });
   };
+
+  const handleCall = () => handleCallPhone(stop.order.receiver_phone);
+  const handleSMS = () => handleSmsPhone(stop.order.receiver_phone);
 
   const submitMarkArrived = async () => {
     if (!token) {
@@ -452,9 +512,9 @@ export const StopDetailScreen = () => {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: SIZES.padding_md, paddingBottom: 120 }}>
-        {/* Customer Card with Sharp 3px Left Accent Strip */}
+        {/* Receiver Card with Sharp 3px Left Accent Strip */}
         <View style={[COMMON_STYLES.card, styles.accentCard, { borderLeftColor: stopAccentColor }]}>
-          <Text style={TYPOGRAPHY.title}>Thông tin khách hàng</Text>
+          <Text style={TYPOGRAPHY.title}>Thông tin người nhận (Điểm giao)</Text>
           <View style={styles.customerInfoRow}>
             <View style={{ flex: 1, paddingRight: 10 }}>
               <Text style={styles.receiverNameText}>
@@ -534,57 +594,201 @@ export const StopDetailScreen = () => {
           </View>
         </View>
 
+        {/* Sender / Shop Info Card */}
+        {(stop.order.sender_name || stop.order.shop_name || stop.order.sender_phone || stop.order.pickup_address) ? (
+          <View style={[COMMON_STYLES.card, styles.accentCard, { borderLeftColor: '#4F46E5' }]}>
+            <View style={styles.sectionTitleRow}>
+              <Store color="#4F46E5" size={16} />
+              <Text style={[TYPOGRAPHY.title, { marginLeft: 6 }]}>Thông tin người gửi (Shop)</Text>
+            </View>
+            <View style={[styles.customerInfoRow, { marginTop: 8 }]}>
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={styles.senderNameText}>
+                  {stop.order.sender_name || stop.order.shop_name || 'Shop gửi hàng'}
+                </Text>
+                <Text style={styles.receiverPhoneText}>
+                  {stop.order.sender_phone || 'Chưa có SĐT người gửi'}
+                </Text>
+              </View>
+              {stop.order.sender_phone ? (
+                <View style={styles.contactActions}>
+                  <TouchableOpacity
+                    style={[styles.actionCircle, styles.callBtnBox]}
+                    onPress={() => handleCallPhone(stop.order.sender_phone)}
+                  >
+                    <Phone color="#059669" size={18} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actionCircle, styles.smsBtnBox]}
+                    onPress={() => handleSmsPhone(stop.order.sender_phone)}
+                  >
+                    <MessageCircle color="#2563EB" size={18} />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+            {stop.order.pickup_address ? (
+              <View style={styles.addressContainer}>
+                <MapPin color="#4F46E5" size={16} style={{ marginRight: 8, marginTop: 2 }} />
+                <Text style={styles.addressValueText}>{stop.order.pickup_address}</Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Package & COD Summary */}
         <View
           style={[
             COMMON_STYLES.card,
             styles.accentCard,
-            { borderLeftColor: stop.order.cod_amount > 0 ? '#D92D20' : '#059669' },
+            { borderLeftColor: getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : '#059669' },
           ]}
         >
-          <Text style={TYPOGRAPHY.title}>Thông tin đơn hàng</Text>
+          <View style={styles.orderCardHeaderRow}>
+            <Text style={TYPOGRAPHY.title}>Chi tiết đơn hàng</Text>
+            <View style={styles.tagChipRow}>
+              {stop.order.service_type ? (
+                <View
+                  style={[
+                    styles.metaTagChip,
+                    stop.order.service_type === 'EXPRESS'
+                      ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
+                      : { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.metaTagText,
+                      { color: stop.order.service_type === 'EXPRESS' ? '#B91C1C' : '#334155' },
+                    ]}
+                  >
+                    {stop.order.service_type === 'EXPRESS' ? 'Hỏa tốc' : 'Tiêu chuẩn'}
+                  </Text>
+                </View>
+              ) : null}
+              <View style={[styles.metaTagChip, { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE' }]}>
+                <Text style={[styles.metaTagText, { color: '#4338CA' }]}>
+                  {stop.order.fee_payer === 'RECEIVER' ? 'Người nhận trả ship' : 'Shop trả ship'}
+                </Text>
+              </View>
+            </View>
+          </View>
           
           <View style={styles.infoRow}>
             <View style={styles.infoIconBox}>
               <Package color={COLORS.textSecondary} size={18} />
             </View>
             <View style={{ marginLeft: 10, flex: 1 }}>
-              <Text style={styles.infoTitleText}>Kiện hàng</Text>
-              {(stop.order.weight_kg || stop.order.volume_m3) ? (
+              <Text style={styles.infoTitleText}>
+                {stop.order.item_name || 'Kiện hàng tiêu chuẩn'}
+              </Text>
+              {(stop.order.shop_name || stop.order.item_name) ? (
+                <Text
+                  style={[TYPOGRAPHY.bodySecondary, { marginTop: 2, color: '#334155' }]}
+                  numberOfLines={2}
+                >
+                  {stop.order.shop_name
+                    ? `Người gửi: ${stop.order.shop_name}${stop.order.item_name ? ` • ${stop.order.item_name}` : ''}`
+                    : `Mặt hàng: ${stop.order.item_name}`}
+                </Text>
+              ) : null}
+              <Text style={[TYPOGRAPHY.bodySecondary, { fontVariant: ['tabular-nums'], marginTop: 2 }]}>
+                {`Mã đơn: ${stop.order.code}`}
+                {stop.order.weight_kg ? `  ·  ${stop.order.weight_kg} kg` : ''}
+                {stop.order.volume_m3 ? `  ·  ${(stop.order.volume_m3 * 1000).toFixed(1)} L` : ''}
+              </Text>
+              {stop.order.declared_value && stop.order.declared_value > 0 ? (
                 <Text style={[TYPOGRAPHY.bodySecondary, { fontVariant: ['tabular-nums'], marginTop: 2 }]}>
-                  {stop.order.weight_kg ? `${stop.order.weight_kg} kg` : ''}
-                  {stop.order.weight_kg && stop.order.volume_m3 ? '  ·  ' : ''}
-                  {stop.order.volume_m3 ? `${(stop.order.volume_m3 * 1000).toFixed(1)} L` : ''}
+                  {`Giá trị khai báo: ${formatVnd(stop.order.declared_value)}`}
                 </Text>
               ) : null}
             </View>
           </View>
 
+          {stop.order.notes ? (
+            <View style={styles.orderNoteBox}>
+              <FileText color="#B45309" size={15} style={{ marginRight: 8, marginTop: 1 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.orderNoteTitle}>Ghi chú đơn hàng</Text>
+                <Text style={styles.orderNoteText}>{stop.order.notes}</Text>
+              </View>
+            </View>
+          ) : null}
+
           <View style={[styles.infoRow, { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12, marginTop: 12 }]}>
             <View
               style={[
                 styles.infoIconBox,
-                stop.order.cod_amount > 0
+                getOrderDriverCollectAmount(stop.order) > 0
                   ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }
                   : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
               ]}
             >
-              <Wallet color={stop.order.cod_amount > 0 ? '#D92D20' : '#059669'} size={18} />
+              <Wallet color={getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : '#059669'} size={18} />
             </View>
             <View style={{ marginLeft: 10, flex: 1 }}>
               <Text style={TYPOGRAPHY.bodySecondary}>
-                {stop.order.cod_amount > 0 ? 'Số tiền COD cần thu' : 'Đã thanh toán trước'}
+                {getOrderDriverCollectAmount(stop.order) > 0
+                  ? stop.order.fee_payer === 'RECEIVER'
+                    ? 'Tổng tiền cần thu (COD + Phí ship)'
+                    : 'Tổng tiền cần thu (COD)'
+                  : 'Đã thanh toán trước'}
               </Text>
               <Text
                 style={[
                   styles.codAmountDisplay,
-                  { color: stop.order.cod_amount > 0 ? '#D92D20' : COLORS.success },
+                  { color: getOrderDriverCollectAmount(stop.order) > 0 ? '#D92D20' : COLORS.success },
                 ]}
               >
-                {stop.order.cod_amount > 0
-                  ? `${stop.order.cod_amount.toLocaleString('vi-VN')} ₫`
-                  : '✓ Không cần thu COD'}
+                {getOrderDriverCollectAmount(stop.order) > 0
+                  ? `${getOrderDriverCollectAmount(stop.order).toLocaleString('vi-VN')} ₫`
+                  : '✓ Không cần thu tiền'}
               </Text>
+              <Text style={[TYPOGRAPHY.bodySecondary, { fontSize: 12, marginTop: 2, fontVariant: ['tabular-nums'] }]}>
+                {`COD: ${(Number(stop.order.cod_amount) || 0).toLocaleString('vi-VN')} ₫`}
+                {stop.order.delivery_fee !== undefined
+                  ? `  ·  Cước: ${(Number(stop.order.delivery_fee) || 0).toLocaleString('vi-VN')} ₫`
+                  : ''}
+                {Number(stop.order.insurance_fee) > 0
+                  ? `  ·  BH: ${Number(stop.order.insurance_fee).toLocaleString('vi-VN')} ₫`
+                  : ''}
+              </Text>
+              {(() => {
+                const codMeta = getCodSettlementStatusMeta(stop.order.cod_settlement_status);
+                const shortfallAmt = Number(stop.order.shortfall_amount) || 0;
+                const podCollected = stop.pod?.cod_collected;
+                const showCodStatus = Boolean(codMeta || shortfallAmt > 0 || (isCompleted && podCollected !== undefined));
+                if (!showCodStatus) return null;
+                return (
+                  <View style={styles.codSettlementBox} testID="stop-detail-cod-settlement">
+                    {codMeta && (
+                      <View
+                        style={[
+                          styles.codStatusPill,
+                          {
+                            backgroundColor: codMeta.bgColor,
+                            borderColor: codMeta.borderColor,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.codStatusPillText, { color: codMeta.color }]}>
+                          {codMeta.label}
+                        </Text>
+                      </View>
+                    )}
+                    {isCompleted && podCollected !== undefined && (
+                      <Text style={styles.codCollectedNote}>
+                        {`Thực thu tại POD: ${formatVnd(podCollected)}`}
+                      </Text>
+                    )}
+                    {(codMeta?.isShortfall || shortfallAmt > 0) && (
+                      <Text style={styles.codShortfallNote} testID="stop-detail-shortfall-alert">
+                        {`Thiếu COD: -${formatVnd(shortfallAmt)} · Chờ ADMIN xử lý (SHORTFALL_PENDING_REVIEW)`}
+                      </Text>
+                    )}
+                  </View>
+                );
+              })()}
             </View>
           </View>
         </View>
@@ -1076,5 +1280,90 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 8,
+  },
+  codSettlementBox: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 4,
+  },
+  codStatusPill: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  codStatusPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  codCollectedNote: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0F172A',
+    fontVariant: ['tabular-nums'],
+  },
+  codShortfallNote: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  senderNameText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.textPrimary,
+    marginBottom: 2,
+  },
+  orderCardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 4,
+  },
+  tagChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  metaTagChip: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  metaTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  orderNoteBox: {
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  orderNoteTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+    marginBottom: 2,
+  },
+  orderNoteText: {
+    fontSize: 13,
+    color: '#78350F',
+    lineHeight: 18,
   },
 });

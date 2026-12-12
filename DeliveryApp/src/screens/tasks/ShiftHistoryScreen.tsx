@@ -21,6 +21,7 @@ import { useNavigation } from '@react-navigation/native';
 import { COLORS, SIZES, COMMON_STYLES } from '../../theme/theme';
 import { useAuth } from '../../context/AuthContext';
 import { fetchShiftHistoryApi, ApiShiftHistoryItem } from '../../lib/api';
+import { formatCodDiscrepancy } from '../../utils/codUtils';
 
 const statusConfig: Record<string, { label: string; bg: string; border: string; text: string; dot: string }> = {
   OPEN: {
@@ -132,8 +133,9 @@ export const ShiftHistoryScreen = () => {
   const renderShiftItem = ({ item }: { item: ApiShiftHistoryItem }) => {
     const cfg = statusConfig[item.status] || statusConfig.CLOSED;
     const diff = item.codDifference;
-    const isMatched = diff === 0;
-    const isDeficit = diff > 0; // thu nhiều hơn nộp -> nộp thiếu
+    const discrepancy = formatCodDiscrepancy(diff);
+    const isDeficit = discrepancy.kind === 'DEFICIT';
+    const isSurplus = discrepancy.kind === 'SURPLUS';
 
     return (
       <View style={[styles.card, { borderLeftColor: cfg.dot }]}>
@@ -173,17 +175,8 @@ export const ShiftHistoryScreen = () => {
           </View>
           <View style={styles.metricCol}>
             <Text style={styles.metricLabel}>Chênh lệch</Text>
-            <Text
-              style={[
-                styles.metricValue,
-                isMatched
-                  ? { color: COLORS.success }
-                  : isDeficit
-                  ? { color: COLORS.danger }
-                  : { color: '#2563EB' },
-              ]}
-            >
-              {isMatched ? '0 đ (Khớp)' : isDeficit ? `-${formatVnd(diff)}` : `+${formatVnd(Math.abs(diff))}`}
+            <Text style={[styles.metricValue, { color: discrepancy.color }]}>
+              {discrepancy.label}
             </Text>
           </View>
         </View>
@@ -198,12 +191,21 @@ export const ShiftHistoryScreen = () => {
           </View>
         )}
 
-        {/* Discrepancy Alert */}
-        {item.status === 'PENDING_SETTLEMENT' && isDeficit && (
+        {/* Discrepancy Alert (both PENDING_SETTLEMENT & CLOSED deficit/surplus) */}
+        {isDeficit && (
           <View style={styles.discrepancyAlert}>
             <TrendingDown size={14} color={COLORS.danger} style={{ marginRight: 6 }} />
             <Text style={styles.discrepancyText}>
-              Nộp thiếu {formatVnd(diff)}. Đang chờ thủ quỹ xác nhận giải trình.
+              {item.status === 'PENDING_SETTLEMENT'
+                ? `${discrepancy.label}. Đang chờ thủ quỹ xác nhận giải trình.`
+                : `${discrepancy.label}. Ca có chênh lệch thiếu tiền nộp.`}
+            </Text>
+          </View>
+        )}
+        {isSurplus && (
+          <View style={[styles.discrepancyAlert, styles.surplusAlert]}>
+            <Text style={styles.surplusText}>
+              {`${discrepancy.label} so với tiền COD đã thu trong ca.`}
             </Text>
           </View>
         )}
@@ -421,6 +423,16 @@ const styles = StyleSheet.create({
   discrepancyText: {
     fontSize: 11,
     color: '#DC2626',
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  surplusAlert: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  surplusText: {
+    fontSize: 11,
+    color: '#2563EB',
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },

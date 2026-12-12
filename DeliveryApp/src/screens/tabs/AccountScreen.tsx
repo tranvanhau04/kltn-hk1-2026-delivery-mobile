@@ -65,6 +65,7 @@ import {
 import { disconnectSocket } from '../../lib/socketClient';
 import { stopTracking } from '../../services/LocationService';
 import { computePeriodEarnings, roundToThousandVnd } from '../../utils/earnings';
+import { formatCodDiscrepancy, formatVnd } from '../../utils/codUtils';
 
 // ─── Storage Keys & Defaults ──────────────────────────────────────────────────
 const NOTIFICATION_SETTINGS_KEY = '@driver_notification_settings';
@@ -258,6 +259,7 @@ const ShiftHistoryCard = React.memo(function ShiftHistoryCard({
   item: ApiShiftHistoryItem;
 }) {
   const isDiff = item.codDifference !== 0;
+  const discrepancy = formatCodDiscrepancy(item.codDifference);
   const isClosed = item.status === 'CLOSED' || (item.status as string) === 'RECONCILED';
   const isPending = item.status === 'PENDING_SETTLEMENT';
 
@@ -295,9 +297,8 @@ const ShiftHistoryCard = React.memo(function ShiftHistoryCard({
           Ứng đầu ca: ₫{item.startingCashCod.toLocaleString('vi-VN')}
         </Text>
         {isDiff && (
-          <Text style={styles.finDiffText}>
-            Chênh lệch: {item.codDifference > 0 ? '+' : ''}₫
-            {item.codDifference.toLocaleString('vi-VN')}
+          <Text style={[styles.finDiffText, { color: discrepancy.color }]}>
+            Chênh lệch: {discrepancy.label}
           </Text>
         )}
       </View>
@@ -327,7 +328,7 @@ export const AccountScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const { user, driverProfile, refreshDriverProfile, token, logout } = useAuth();
-  const { driver, shift, refreshShift } = useAppContext();
+  const { driver, shift, shiftSummary, refreshShift } = useAppContext();
 
   // Summary state
   const [accountData, setAccountData] = useState<ApiAccountSummaryResponse | null>(null);
@@ -599,15 +600,19 @@ export const AccountScreen = () => {
   const emailText = accountData?.user.email || user?.email || 'Chưa cập nhật email';
   const zonesList = accountData?.zones || [];
 
-  // Shift & COD summary values (100% unified with HomeScreen)
+  // Shift & COD summary values (100% unified with HomeScreen & Backend shift summary)
   const currentShiftStatus =
     accountData?.currentShift?.status || (shift?.status as string) || 'CLOSED';
   const currentShiftLabel = accountData?.currentShift?.statusLabel;
-  const codHolding = accountData?.currentShift
-    ? accountData.currentShift.codHolding
-    : shift?.cod_collected ?? 0;
+  const codHolding =
+    shiftSummary?.collectedCodAmount ??
+    (accountData?.currentShift
+      ? accountData.currentShift.codHolding
+      : shift?.cod_collected ?? 0);
   const codFormatted = `₫${(codHolding || 0).toLocaleString('vi-VN')}`;
   const startingCashCod = accountData?.currentShift?.startingCashCod ?? 0;
+  const todayShortfallCount = shiftSummary?.shortfallOrdersCount ?? 0;
+  const todayPodShortfall = shiftSummary?.podShortfallAmount ?? 0;
 
   const monthlyOrders = accountData?.metrics.monthlyDeliveredOrders ?? 0;
   const monthlyRate = accountData?.metrics.monthlySuccessRate ?? 100;
@@ -737,6 +742,11 @@ export const AccountScreen = () => {
               {startingCashCod > 0 && (
                 <Text style={styles.startingCashNote}>
                   Tiền ứng đầu ca: ₫{startingCashCod.toLocaleString('vi-VN')}
+                </Text>
+              )}
+              {(todayShortfallCount > 0 || todayPodShortfall > 0) && (
+                <Text style={[styles.startingCashNote, { color: '#DC2626', fontWeight: '700' }]}>
+                  {`Cảnh báo Shortfall: ${todayShortfallCount} đơn (Thiếu -${formatVnd(todayPodShortfall)})`}
                 </Text>
               )}
             </View>

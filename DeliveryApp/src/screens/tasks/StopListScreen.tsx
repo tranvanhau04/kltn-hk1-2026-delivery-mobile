@@ -43,10 +43,17 @@ import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { COLORS, SIZES, TYPOGRAPHY, COMMON_STYLES } from '../../theme/theme';
 import { useAppContext } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
-import { Stop, isNavigationDisabled, getFutureRescheduleTime } from '../../types/mobile';
+import {
+  Stop,
+  isNavigationDisabled,
+  getFutureRescheduleTime,
+  getOrderDriverCollectAmount,
+} from '../../types/mobile';
+import { getCodSettlementStatusMeta, formatVnd } from '../../utils/codUtils';
 import { TaskStackParamList } from '../../navigation/TaskStackNavigator';
 import { MainTabParamList } from '../../navigation/MainTabNavigator';
 import { getQueue } from '../../lib/offlineQueue';
+import { PickupTaskListView } from '../../components/tasks/PickupTaskListView';
 // Task 9.2: Realtime tracking
 import { connectSocket, isSocketConnected } from '../../lib/socketClient';
 import { startTracking, stopTracking } from '../../services/LocationService';
@@ -212,7 +219,8 @@ const StopListCard = React.memo(function StopListCard({
       (item.status === 'SKIPPED' && !!(item.failure_reason || item.order?.failure_reason));
     const isDone = isCompleted || isFailed || futureLockMs !== null;
     const badge = getStatusBadge(item, futureLockMs);
-    const hasCod = item.order.cod_amount > 0;
+    const collectAmount = getOrderDriverCollectAmount(item.order);
+    const hasCod = collectAmount > 0;
     const rescheduleDateText = formatRescheduleDate(rawRescheduleDate);
     const rescheduleReason = item.failure_reason || item.order?.failure_reason;
 
@@ -311,16 +319,38 @@ const StopListCard = React.memo(function StopListCard({
           ) : null}
 
           <View style={styles.metaRow}>
-            {hasCod ? (
-              <View style={styles.codBadge}>
-                <Banknote color="#D92D20" size={14} />
-                <Text style={styles.codBadgeText}>Thu COD: {formatCod(item.order.cod_amount)}</Text>
-              </View>
-            ) : (
-              <View style={styles.noCodBadge}>
-                <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
-              </View>
-            )}
+            <View style={styles.metaBadgeGroup}>
+              {hasCod ? (
+                <View style={styles.codBadge}>
+                  <Banknote color="#D92D20" size={14} />
+                  <Text style={styles.codBadgeText}>
+                    {item.order.fee_payer === 'RECEIVER' ? 'Cần thu' : 'Thu COD'}:{' '}
+                    {formatCod(collectAmount)}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.noCodBadge}>
+                  <Text style={styles.noCodBadgeText}>Không thu tiền (0 ₫)</Text>
+                </View>
+              )}
+              {(() => {
+                const codMeta = getCodSettlementStatusMeta(item.order.cod_settlement_status);
+                const shortfallAmt = Number(item.order.shortfall_amount) || 0;
+                if (!codMeta && shortfallAmt <= 0) return null;
+                if (codMeta?.isShortfall || shortfallAmt > 0) {
+                  return (
+                    <View style={styles.shortfallPill} testID={`stop-shortfall-badge-${item.id}`}>
+                      <Text style={styles.shortfallPillText}>
+                        {shortfallAmt > 0
+                          ? `Thiếu COD -${formatVnd(shortfallAmt)}`
+                          : 'SHORTFALL_PENDING_REVIEW'}
+                      </Text>
+                    </View>
+                  );
+                }
+                return null;
+              })()}
+            </View>
 
             <View style={styles.viewDetailIndicator}>
               <Text style={styles.viewDetailText}>Chi tiết</Text>
@@ -397,9 +427,19 @@ const StopListCard = React.memo(function StopListCard({
 });
 
 export const StopListScreen = () => {
-  const { stops, route, isLoadingRoute, refreshRoute } = useAppContext();
+  const {
+    stops,
+    route,
+    isLoadingRoute,
+    refreshRoute,
+    pickupTasks,
+    activePickupCount,
+    isLoadingPickups,
+    refreshPickups,
+  } = useAppContext();
   const { accessToken } = useAuth();
   const navigation = useNavigation<StopListNavProp>();
+  const [activeTaskMode, setActiveTaskMode] = useState<'delivery' | 'pickup'>('delivery');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pendingSyncStopIds, setPendingSyncStopIds] = useState<Set<string>>(new Set());
   const [currentTime, setCurrentTime] = useState(Date.now());
@@ -501,11 +541,11 @@ export const StopListScreen = () => {
     setIsRefreshing(true);
     setStatusFilter('ALL');
     try {
-      await refreshRoute();
+      await Promise.all([refreshRoute(), refreshPickups()]);
     } finally {
       setIsRefreshing(false);
     }
-  }, [refreshRoute]);
+  }, [refreshRoute, refreshPickups]);
 
   // ─── 3. Gọi điện nhanh cho khách hàng (KLTN-79) ─────────────────────────────
   const handleCallCustomer = useCallback(async (phone?: string | null, receiverName?: string) => {
@@ -618,6 +658,35 @@ export const StopListScreen = () => {
     [navigation],
   );
 
+  const handlePressPickup = useCallback(
+    (taskId: string) => {
+      navigation.navigate('PickupDetail', { taskId });
+    },
+    [navigation],
+  );
+
+  const handleNavigatePickup = useCallback(
+    (
+      lat?: number | null,
+      lng?: number | null,
+      address?: string | null,
+      name?: string | null,
+      phone?: string | null,
+      orderCode?: string | null,
+    ) => {
+      handleStartInAppNavigation(
+        lat,
+        lng,
+        address || undefined,
+        name || 'Shop',
+        undefined,
+        phone || undefined,
+        orderCode || undefined,
+      );
+    },
+    [handleStartInAppNavigation],
+  );
+
   const extractStopKey = useCallback((item: Stop) => item.id, []);
 
   const renderStopItem = useCallback(
@@ -647,9 +716,15 @@ export const StopListScreen = () => {
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={TYPOGRAPHY.header}>Danh sách điểm dừng</Text>
+            <Text style={TYPOGRAPHY.header}>
+              {activeTaskMode === 'pickup' ? 'Nhiệm vụ lấy hàng' : 'Danh sách điểm dừng'}
+            </Text>
             <Text style={styles.headerSubtitle}>
-              {route?.route_date ? `Tuyến ngày: ${route.route_date}` : 'Lộ trình giao hàng hôm nay'}
+              {activeTaskMode === 'pickup'
+                ? `${activePickupCount} nhiệm vụ lấy hàng đang xử lý`
+                : route?.route_date
+                ? `Tuyến ngày: ${route.route_date}`
+                : 'Lộ trình giao hàng hôm nay'}
             </Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -664,7 +739,7 @@ export const StopListScreen = () => {
             <TouchableOpacity
               style={styles.refreshIconBtn}
               onPress={handleRefresh}
-              disabled={isRefreshing || isLoadingRoute}
+              disabled={isRefreshing || isLoadingRoute || isLoadingPickups}
               activeOpacity={0.7}
             >
               <RefreshCw
@@ -676,7 +751,49 @@ export const StopListScreen = () => {
           </View>
         </View>
 
-        {/* ─── Stats Overview Bar ─────────────────────────────────────────── */}
+        {/* ─── Phase 4 Segmented Mode Switch: Giao hàng | Lấy hàng ─────────── */}
+        <View style={styles.modeSwitchRow}>
+          <TouchableOpacity
+            style={[
+              styles.modeSwitchBtn,
+              activeTaskMode === 'delivery' && styles.modeSwitchBtnActive,
+            ]}
+            onPress={() => setActiveTaskMode('delivery')}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.modeSwitchText,
+                activeTaskMode === 'delivery' && styles.modeSwitchTextActive,
+              ]}
+            >
+              Giao hàng ({stats.total})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.modeSwitchBtn,
+              activeTaskMode === 'pickup' && styles.modeSwitchBtnActive,
+            ]}
+            onPress={() => {
+              setActiveTaskMode('pickup');
+              refreshPickups();
+            }}
+            activeOpacity={0.75}
+          >
+            <Text
+              style={[
+                styles.modeSwitchText,
+                activeTaskMode === 'pickup' && styles.modeSwitchTextActive,
+              ]}
+            >
+              Lấy hàng ({activePickupCount > 0 ? activePickupCount : pickupTasks.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ─── Stats Overview Bar (Delivery Mode) ─────────────────────────── */}
+        {activeTaskMode === 'delivery' && (
         <View style={styles.statsBar}>
           <TouchableOpacity
             style={[
@@ -762,10 +879,21 @@ export const StopListScreen = () => {
             </Text>
           </TouchableOpacity>
         </View>
+        )}
       </View>
 
-      {/* ─── Stop List Content ─────────────────────────────────────────────── */}
-      {isLoadingRoute && sortedStops.length === 0 ? (
+      {/* ─── Content: Pickup Mode vs Delivery Mode ─────────────────────────── */}
+      {activeTaskMode === 'pickup' ? (
+        <PickupTaskListView
+          tasks={pickupTasks}
+          isLoading={isLoadingPickups}
+          isRefreshing={isRefreshing}
+          onRefresh={handleRefresh}
+          onPressTask={handlePressPickup}
+          onCallShop={(phone, name) => handleCallCustomer(phone, name || 'Shop')}
+          onNavigatePickup={handleNavigatePickup}
+        />
+      ) : isLoadingRoute && sortedStops.length === 0 ? (
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={COLORS.primary} />
           <Text style={[TYPOGRAPHY.bodySecondary, { marginTop: 12 }]}>
@@ -839,7 +967,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 10,
+    gap: 4,
+  },
+  modeSwitchBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeSwitchBtnActive: {
+    backgroundColor: COLORS.surface,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  modeSwitchText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  modeSwitchTextActive: {
+    color: COLORS.primary,
+    fontWeight: '700',
   },
   headerSubtitle: {
     fontSize: 12,
@@ -1251,5 +1411,27 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  metaBadgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+    paddingRight: 8,
+  },
+  shortfallPill: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  shortfallPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#DC2626',
+    fontVariant: ['tabular-nums'],
   },
 });

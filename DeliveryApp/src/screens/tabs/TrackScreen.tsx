@@ -33,9 +33,6 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { postDriverLocation, markStopArrivedApi } from '../../lib/api';
 
-// Driver ID used for GPS tracking
-const ACTIVE_DRIVER_ID = 'u0000000-0000-0000-0000-000000000101';
-
 // How often to push GPS to backend (ms)
 const GPS_PUSH_INTERVAL_MS = 10000; // 10 seconds
 
@@ -63,7 +60,7 @@ const PulsingDot = () => {
 export const TrackScreen = () => {
   const navigation = useNavigation<any>();
   const { route, stops, polylineCoords, markStopArrived, refreshRoute } = useAppContext();
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const toast = useToast();
   const [isArriving, setIsArriving] = useState(false);
   const [cachedPings, setCachedPings] = useState(0);
@@ -197,13 +194,17 @@ export const TrackScreen = () => {
       setDriverCoord({ latitude, longitude, heading: heading ?? null });
       setGpsAccuracy(accuracy ? Math.round(accuracy) : null);
 
-      // Push real GPS coordinates to backend
+      // Push real GPS coordinates to backend for authenticated driver
+      if (!token || !user?.id) {
+        return;
+      }
       await postDriverLocation(
-        ACTIVE_DRIVER_ID,
+        user.id,
         latitude,
         longitude,
         speed ?? undefined,
         heading ?? undefined,
+        token,
       );
       setCachedPings(0);
       setLastSyncSuccess(true);
@@ -211,7 +212,7 @@ export const TrackScreen = () => {
       setCachedPings(p => p + 1);
       setLastSyncSuccess(false);
     }
-  }, [locationPermission]);
+  }, [locationPermission, token, user?.id]);
 
   useEffect(() => {
     if (locationPermission !== 'granted') return;
